@@ -1401,6 +1401,10 @@ function runPeriodicTaskAlerts() {
       subSheet.getRange(i + 1, 17).setValue(true);
     }
   }
+
+  try {
+    if (typeof psGetSharedBootstrapBundle_ === 'function') psGetSharedBootstrapBundle_();
+  } catch (e) {}
 }
 
 // ============================================================================
