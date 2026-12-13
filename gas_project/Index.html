@@ -952,6 +952,19 @@
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
+                <label class="block text-xs text-slate-600 mb-1">📷 LINE Login Channel ID (สำหรับตรวจสิทธิ์ LIFF Photo Stamp)</label>
+                <input id="setLineLoginChannelId" type="text" placeholder="เช่น 200xxxxxxx"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">📷 Photo Stamp LIFF ID (โฮสต์บน GitHub Pages)</label>
+                <input id="setPhotoStampLiffId" type="text" placeholder="เช่น 200xxxxxxx-yyyyyyyy"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
+                <p class="text-[11px] text-slate-500 mt-0.5">ถ้ากรอก จะขึ้นปุ่ม "📷 ถ่ายรูปประทับตรา" ในเมนู LINE ด้วย</p>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
                 <label class="block text-xs text-slate-600 mb-1">⏰ เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (หาก Admin ยังไม่กดอนุมัติ)</label>
                 <input id="setPlanAutoTime" type="time" value="21:00"
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
@@ -2489,6 +2502,8 @@
         document.getElementById('setLineGroupId').value = s.LINE_GROUP_ID || '';
         document.getElementById('setWebAppUrl').value = s.WEB_APP_URL || '';
         document.getElementById('setLineLiffId').value = s.LINE_LIFF_ID || '';
+        document.getElementById('setLineLoginChannelId').value = s.LINE_LOGIN_CHANNEL_ID || '';
+        document.getElementById('setPhotoStampLiffId').value = s.PHOTO_STAMP_LIFF_ID || '';
         document.getElementById('setPlanAutoTime').value = s.PLAN_AUTO_APPROVE_TIME || '21:00';
         document.getElementById('setGeminiEnabled').checked = String(s.GEMINI_OCR_ENABLED).toUpperCase() === 'TRUE';
         document.getElementById('setGeminiApiKey').value = s.GEMINI_API_KEY || '';
@@ -2634,6 +2649,8 @@
           LINE_GROUP_ID: document.getElementById('setLineGroupId').value.trim(),
           WEB_APP_URL: document.getElementById('setWebAppUrl').value.trim(),
           LINE_LIFF_ID: document.getElementById('setLineLiffId').value.trim(),
+          LINE_LOGIN_CHANNEL_ID: document.getElementById('setLineLoginChannelId').value.trim(),
+          PHOTO_STAMP_LIFF_ID: document.getElementById('setPhotoStampLiffId').value.trim(),
           PLAN_AUTO_APPROVE_TIME: document.getElementById('setPlanAutoTime').value || '21:00',
           GEMINI_OCR_ENABLED: document.getElementById('setGeminiEnabled').checked ? 'TRUE' : 'FALSE',
           GEMINI_API_KEY: document.getElementById('setGeminiApiKey').value.trim(),
