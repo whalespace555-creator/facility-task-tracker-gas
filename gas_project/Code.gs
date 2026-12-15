@@ -1,6 +1,6 @@
-﻿/**
+/**
  * ============================================================================
- * ระบบบันทึกและติดตามการมอบหมายงานอาคารสถานที่ (Facility Task Assignment System)
+ * ระบบบันทึกและติดตามการมอบหมายงานอาคารสถานที่ (SBAC Task Assignment System)
  * Backend: Google Apps Script + Google Sheets + Google Drive + Email/Telegram
  * ============================================================================
  */
@@ -12,7 +12,9 @@ const SHEETS = {
   STAFF: 'Staff',
   SETTINGS: 'Settings',
   ATTENDANCE: 'Attendance',
-  TEAMS: 'Teams'
+  TEAMS: 'Teams',
+  ROUTINE_TEMPLATES: 'RoutineTemplates',
+  ROUTINE_LOGS: 'RoutineLogs'
 };
 
 const ROOT_FOLDER_NAME = 'FacilityTask_Images';
@@ -48,6 +50,7 @@ function doGet(e) {
   let planEditToken = String(params.planEditToken || '').trim();
   let mode = String(params.mode || '').trim().toLowerCase();
 
+  // กรณีเปิดผ่าน https://liff.line.me/<LIFF_ID>?draftId=... LINE อาจส่งพารามิเตอร์มาใน liff.state
   const liffState = String(params['liff.state'] || '').trim();
   if (liffState) {
     const qStr = liffState.replace(/^\?/, '');
@@ -133,6 +136,8 @@ function setupDatabase() {
     'team_id', 'name', 'members', 'is_active', 'created_at'
   ], '#0f766e');
 
+  ensureRoutineSheets_();
+
   // 2.2 สร้างโฟลเดอร์หลักบน Google Drive (หากยังไม่มี)
   const settingsMap = getSettingsMap_();
   let rootFolderId = settingsMap['ROOT_FOLDER_ID'];
@@ -168,7 +173,10 @@ function setupDatabase() {
     ['RICH_MENU_MODE', 'ROLE_BASED', 'โหมด Rich Menu (ROLE_BASED = แยกหัวหน้า/ช่าง, SINGLE = ชุดเดียว 6 ปุ่ม)'],
     ['RICH_MENU_SUP_ID', '', 'LINE Rich Menu ID สำหรับหัวหน้างาน/Admin (สร้างอัตโนมัติจาก Web App)'],
     ['RICH_MENU_STAFF_ID', '', 'LINE Rich Menu ID สำหรับช่าง (สร้างอัตโนมัติจาก Web App)'],
+    ['RICH_MENU_HK_ID', '', 'LINE Rich Menu ID สำหรับแม่บ้าน 3 ปุ่ม (สร้างอัตโนมัติจาก Web App)'],
     ['PLAN_AUTO_APPROVE_TIME', '21:00', 'เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (HH:mm เช่น 21:00)'],
+    ['ROUTINE_SUMMARY_TIME', '', 'เวลาส่งสรุปงานประจำวันเข้า LINE หัวหน้างาน (HH:mm เช่น 17:30, เว้นว่าง = ดูผ่าน Web App เพื่อประหยัดโควตา)'],
+    ['PRESET_LOCATIONS', '', 'รายชื่อสถานที่ของหน่วยงาน (ขึ้นบรรทัดใหม่หรือคั่นด้วย , — เว้นว่างจะใช้ค่าเริ่มต้นในโค้ด)'],
     ['GEMINI_OCR_ENABLED', 'FALSE', 'เปิดใช้ Gemini OCR อ่านแท็ก/เวลาจากภาพ Timestamp (TRUE/FALSE)'],
     ['GEMINI_API_KEY', '', 'Gemini API Key จาก Google AI Studio'],
     ['GEMINI_MODEL', 'gemini-3.5-flash-lite', 'ชื่อโมเดล Gemini สำหรับ OCR (ค่าเริ่มต้น gemini-3.5-flash-lite)']
@@ -393,6 +401,7 @@ function getDashboardData(token) {
   const activeMainMap = {};
   mainTasks.forEach(m => { activeMainMap[String(m.main_task_id)] = true; });
 
+  // กรองเฉพาะงานย่อยที่อยู่ภายใต้งานหลักที่ยังใช้งานอยู่ (ป้องกันงานค้างจากงานหลักที่ถูกลบไปแล้ว)
   const subTasks = getSheetObjects_(SHEETS.SUB_TASKS)
     .filter(t => Boolean(activeMainMap[String(t.main_task_id)]));
   const logs = getSheetObjects_(SHEETS.TASK_LOGS);
@@ -437,7 +446,7 @@ function getDashboardData(token) {
     user: user,
     orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
     rootFolderUrl: settings['ROOT_FOLDER_URL'] || '',
-    presetLocations: PRESET_LOCATIONS,
+    presetLocations: getPresetLocations_(settings),
     mainTasks: mainTasks,
     subTasks: enrichedSubTasks,
     staffList: staffList,
@@ -604,6 +613,7 @@ function deleteMainTask(token, mainTaskId) {
   }
   if (!found) throw new Error('ไม่พบงานหลักที่ต้องการลบ');
 
+  // ลบรายการย่อย (SubTasks) ที่สังกัดงานหลักนี้ด้วย เพื่อไม่ให้เหลือเป็นงานค้างในกราฟ/การ์ดแจ้งเตือน
   const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
   if (subSheet && subSheet.getLastRow() > 1) {
     const subData = subSheet.getDataRange().getValues();
@@ -617,6 +627,9 @@ function deleteMainTask(token, mainTaskId) {
   return { success: true };
 }
 
+/**
+ * ฟังก์ชันสำหรับกดรันทำความสะอาดรายการย่อยที่ค้างจากงานหลักที่ถูกลบไปแล้ว (รันจาก Apps Script ได้ทันที)
+ */
 function cleanupOrphanSubTasks() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const activeMap = getActiveMainTaskIdMap_();
@@ -700,6 +713,13 @@ function createSubTask(token, payload) {
 
     ensureSubTasksExtraColumns_();
     const jobCode = normalizeJobCode_(payload.job_code) || generateNextJobCode_();
+    const scheduledVal = String(payload.scheduled_at || '').trim();
+    const todayIsoLocal = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    const isFutureAppt = Boolean(scheduledVal && scheduledVal.slice(0, 10) > todayIsoLocal);
+    const initialStatus = payload.status
+      ? (payload.status === 'รอดำเนินการ' && isFutureAppt ? 'นัดหมายล่วงหน้า' : payload.status)
+      : (isFutureAppt ? 'นัดหมายล่วงหน้า' : 'รอดำเนินการ');
+    const leadTypeVal = payload.notify_lead_type || (isFutureAppt ? '1D_AND_1H' : 'NONE');
     const row = [
       taskId,
       payload.main_task_id,
@@ -707,14 +727,14 @@ function createSubTask(token, payload) {
       String(payload.description || '').trim(),
       payload.assignee || '',
       payload.priority || 'ปกติ',
-      payload.status || 'รอดำเนินการ',
+      initialStatus,
       Number(payload.progress) || 0,
       payload.due_date || '',
       payload.remarks || '',
       now,
       now,
-      payload.scheduled_at || '',
-      payload.notify_lead_type || 'NONE',
+      scheduledVal,
+      leadTypeVal,
       false,
       false,
       false,
@@ -1110,7 +1130,7 @@ function addTaskProgress(token, payload) {
     subSheet.getRange(rowIdx, 12).setValue(now);
     invalidateStaffWorkloadCache_();
 
-    // ส่งแจ้งเตือน Email / LINE OA (หากหัวหน้าปิดงานเสร็จสิ้น ให้แจ้งเตือนตรงถึงช่างที่รับผิดชอบด้วย)
+    // ส่งแจ้งเตือน Email / LINE OA ตามกฎการส่งแบบเจาะจงผู้รับ
     const isClosed = (statusAfter === 'เสร็จสิ้น' || payload.step_type === 'ตรวจรับงาน');
     sendNotification_({
       event: isClosed ? '✅ หัวหน้างานตรวจรับและปิดงานเรียบร้อย' : ('อัปเดตความคืบหน้า (' + (payload.step_type || 'อัปเดต') + ')'),
@@ -1218,12 +1238,146 @@ function formatFolderName_(seqNo, title) {
 // ============================================================================
 function getAdminSettingsBundle(token) {
   requireAuth_(token, 'ADMIN');
+  const settings = getSettingsMap_();
   return {
     success: true,
     staffList: getSheetObjects_(SHEETS.STAFF),
     teams: getAllTeamsList_(),
-    settings: getSettingsMap_()
+    settings: settings,
+    presetLocations: getPresetLocations_(settings),
+    defaultPresetLocations: PRESET_LOCATIONS
   };
+}
+
+function getPresetLocations_(settingsMap) {
+  try {
+    const s = settingsMap || getSettingsMap_();
+    const raw = String(s['PRESET_LOCATIONS'] || '').trim();
+    if (!raw) return PRESET_LOCATIONS.slice();
+    const seen = {};
+    const out = [];
+    raw.split(/[\r\n,，]+/).forEach(item => {
+      const clean = String(item || '').trim();
+      if (clean && !seen[clean]) {
+        seen[clean] = true;
+        out.push(clean);
+      }
+    });
+    return out.length ? out : PRESET_LOCATIONS.slice();
+  } catch (e) {
+    return PRESET_LOCATIONS.slice();
+  }
+}
+
+/**
+ * นำเข้าชื่องานหลักชุดใหญ่จาก Template / Excel / CSV (ADMIN ONLY)
+ * - replaceExisting: ปิดการใช้งานงานหลักชุดเดิมทั้งหมดก่อนนำเข้า (ไม่ลบประวัติเก่า)
+ * - createDriveFolders: สร้างโฟลเดอร์ Google Drive ให้อัตโนมัติทุกข้อ
+ */
+function importMainTasksFromTemplate(token, payload) {
+  requireAuth_(token, 'ADMIN');
+  const p = payload || {};
+  const rawList = Array.isArray(p.titles) ? p.titles : String(p.rawText || '').split(/\r?\n/);
+  const replaceExisting = Boolean(p.replaceExisting);
+  const createFolders = p.createDriveFolders !== false;
+  const dept = String(p.department || 'งานอาคารสถานที่').trim() || 'งานอาคารสถานที่';
+
+  // ทำความสะอาดรายชื่อ + ตัดหัวตาราง CSV + ตัดเลขนำหน้า (เช่น "1. " หรือ "1,") + กันซ้ำ
+  const headerWords = ['ชื่องานหลัก', 'งานหลัก', 'title', 'main_task', 'main_task_title', 'ลำดับ'];
+  const cleanTitles = [];
+  const seenTitle = {};
+  rawList.forEach(line => {
+    let txt = String(line || '').replace(/^\uFEFF/, '').trim();
+    if (!txt) return;
+    // กรณีวางหรืออัปโหลด CSV แบบ "1,งานซ่อมไฟฟ้า" ให้ดึงคอลัมน์ชื่องานหลัก
+    if (/^\d+\s*[,;\t]\s*.+$/.test(txt)) {
+      txt = txt.replace(/^\d+\s*[,;\t]\s*/, '').trim();
+    } else if (/^\d+\.\s+.+$/.test(txt)) {
+      txt = txt.replace(/^\d+\.\s+/, '').trim();
+    }
+    txt = txt.replace(/^["']|["']$/g, '').trim();
+    if (!txt) return;
+    if (headerWords.indexOf(txt.toLowerCase()) > -1) return;
+    if (!seenTitle[txt]) {
+      seenTitle[txt] = true;
+      cleanTitles.push(txt);
+    }
+  });
+
+  if (!cleanTitles.length) {
+    throw new Error('ไม่พบรายชื่องานหลักที่จะนำเข้า กรุณากรอกหรือเลือกไฟล์อย่างน้อย 1 รายการ');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
+    const data = sheet.getDataRange().getValues();
+    const now = formatDateTime_(new Date());
+
+    let maxIdNum = 0;
+    let maxSeqNo = 0;
+    const activeTitleSet = {};
+
+    for (let i = 1; i < data.length; i++) {
+      const m = String(data[i][0] || '').match(/(\d+)$/);
+      if (m) maxIdNum = Math.max(maxIdNum, Number(m[1]));
+      if (replaceExisting) {
+        if (isTrue_(data[i][6])) {
+          sheet.getRange(i + 1, 7).setValue(false);
+        }
+      } else if (isTrue_(data[i][6])) {
+        maxSeqNo = Math.max(maxSeqNo, Number(data[i][1]) || 0);
+        activeTitleSet[String(data[i][2] || '').trim()] = true;
+      }
+    }
+
+    let importedCount = 0;
+    let folderCount = 0;
+    let skippedCount = 0;
+    const rowsToAppend = [];
+
+    cleanTitles.forEach(title => {
+      if (!replaceExisting && activeTitleSet[title]) {
+        skippedCount++;
+        return;
+      }
+      maxIdNum++;
+      maxSeqNo++;
+      const mtId = 'MT-' + padZero_(maxIdNum, 3);
+      let fId = '';
+      let fUrl = '';
+      if (createFolders) {
+        try {
+          const cf = createDriveFolderForMainTask_(maxSeqNo, title);
+          fId = cf.id || '';
+          fUrl = cf.url || '';
+          if (fId) folderCount++;
+        } catch (e) {
+          Logger.log('importMainTasks folder warn for ' + title + ': ' + e.message);
+        }
+      }
+      rowsToAppend.push([mtId, maxSeqNo, title, dept, fId, fUrl, true, now]);
+      importedCount++;
+    });
+
+    if (rowsToAppend.length > 0) {
+      const startRow = sheet.getLastRow() + 1;
+      sheet.getRange(startRow, 1, rowsToAppend.length, 8).setValues(rowsToAppend);
+    }
+
+    invalidateStaffWorkloadCache_();
+    return {
+      success: true,
+      importedCount: importedCount,
+      folderCount: folderCount,
+      skippedCount: skippedCount,
+      replacedExisting: replaceExisting
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function ensureTeamsSheet_() {
@@ -1387,7 +1541,7 @@ function saveSystemSettings(token, payload) {
     'ORG_NAME', 'EMAIL_ENABLED', 'EMAIL_RECIPIENTS',
     'LINE_ENABLED', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID', 'WEB_APP_URL', 'LINE_LIFF_ID',
     'LINE_LOGIN_CHANNEL_ID', 'PHOTO_STAMP_LIFF_ID',
-    'PLAN_AUTO_APPROVE_TIME',
+    'PLAN_AUTO_APPROVE_TIME', 'ROUTINE_SUMMARY_TIME', 'PRESET_LOCATIONS',
     'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL'
   ];
   allowedKeys.forEach(key => {
@@ -1455,6 +1609,7 @@ function isLinePushActive_(settings) {
   const s = settings || getSettingsMap_();
   const token = String(s['LINE_CHANNEL_TOKEN'] || '').trim();
   if (!token) return false;
+  // หากกรอก LINE Channel Access Token แล้ว ให้ส่งแจ้งเตือนได้ทันที (เว้นแต่ตั้งใจกดปิดเป็น OFF)
   return String(s['LINE_ENABLED'] || '').trim().toUpperCase() !== 'OFF';
 }
 
@@ -1462,6 +1617,10 @@ function isValidLineTargetId_(id) {
   return /^[CUR][0-9a-fA-F]{10,}$/.test(String(id || '').trim());
 }
 
+/**
+ * ตรวจสอบว่าสถานะในกลุ่ม "ความก้าวหน้างาน" นี้ต้องแจ้งเตือน Admin หรือไม่
+ * กฎ 4a.i: ไม่ต้องส่งไปที่ Admin ยกเว้น เสร็จแล้วคับ (รอตรวจรับ), รออะไหล่, ติดปัญหา (รอตัดสินใจ), ยกเลิกงาน (ยกเลิก)
+ */
 function shouldNotifyAdminForProgress_(statusTag, statusStr) {
   const combined = (String(statusTag || '') + ' ' + String(statusStr || '')).trim();
   return combined.includes('เสร็จแล้วคับ') ||
@@ -1472,6 +1631,9 @@ function shouldNotifyAdminForProgress_(statusTag, statusStr) {
     combined.includes('ยกเลิก');
 }
 
+/**
+ * หาชื่อหัวหน้างานที่มอบหมายงานนั้น (จากคอลัมน์ assigned_by -> plan_submitted_by -> TaskLogs แรกสุดที่เป็นหัวหน้างาน)
+ */
 function resolveTaskAssignerName_(taskRow, taskId) {
   if (taskRow) {
     const colAssignedBy = String(taskRow[24] || '').trim();
@@ -1498,6 +1660,9 @@ function resolveTaskAssignerName_(taskRow, taskId) {
   return '';
 }
 
+/**
+ * หา LINE User ID ของหัวหน้างานที่มอบหมายงานให้ช่างคนนั้น (สำหรับแจ้งการมาทำงาน: ไม่ส่ง Admin และไม่ส่งหัวหน้าคนอื่น)
+ */
 function resolveAttendanceSupervisorIds_(staffName) {
   const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
   const supByName = {};
@@ -1538,6 +1703,7 @@ function resolveAttendanceSupervisorIds_(staffName) {
   }
   if (matchedOpen.size > 0) return Array.from(matchedOpen);
   if (matchedAny.size > 0) return Array.from(matchedAny);
+  // Fallback กรณีช่างยังไม่มีงานที่บันทึกชื่อผู้มอบหมาย (ยังคงไม่ส่งให้ Admin!)
   return allSupIds.length === 1 ? allSupIds : [];
 }
 
@@ -1547,6 +1713,7 @@ function sendNotification_(info) {
     const settings = getSettingsMap_();
     const orgName = settings['ORG_NAME'] || 'งานอาคารสถานที่';
 
+    // 1) EMAIL (แยก try/catch ไม่ให้กระทบการส่ง LINE หาก Email มีปัญหา)
     if (isTrue_(settings['EMAIL_ENABLED']) && settings['EMAIL_RECIPIENTS']) {
       try {
         const subject = '[' + orgName + '] ' + info.event + ' - ' + info.mainTaskTitle;
@@ -1575,6 +1742,7 @@ function sendNotification_(info) {
       }
     }
 
+    // 2) LINE OA — ระบบคัดกรองผู้รับแบบเจาะจงตามกฎ (ลดการแจ้งเตือนรบกวน Admin และหัวหน้างานคนอื่น)
     const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
     if (!channelToken) {
       report.skippedReason = 'NO_TOKEN';
@@ -1587,7 +1755,7 @@ function sendNotification_(info) {
 
     const category = String(info.notifyCategory || 'PROGRESS').trim().toUpperCase();
     const isFinance = Boolean(info.isFinance || category === 'FINANCE');
-    const flexCard = buildStatusResponseFlex_({
+    const baseFlexParams = {
       title: '📌 ' + (info.event || 'อัปเดตงาน'),
       mainTaskTitle: info.mainTaskTitle || '-',
       taskDesc: info.taskDesc || '-',
@@ -1605,16 +1773,24 @@ function sendNotification_(info) {
       isFinance: isFinance,
       isTransferRequest: Boolean(info.isTransferRequest),
       largeJobCode: Boolean(info.largeJobCode)
-    });
+    };
+    const flexCard = buildStatusResponseFlex_(baseFlexParams);
+    const adminFlexCard = info.adminQuickAction
+      ? buildStatusResponseFlex_(Object.assign({}, baseFlexParams, { quickAction: info.adminQuickAction }))
+      : flexCard;
 
-    const messages = [flexCard];
-    if (info.photoFileId) {
-      messages.push({
-        type: 'image',
-        originalContentUrl: 'https://drive.google.com/thumbnail?id=' + info.photoFileId + '&sz=w1200',
-        previewImageUrl: 'https://drive.google.com/thumbnail?id=' + info.photoFileId + '&sz=w400'
-      });
-    }
+    // รองรับส่งหลายรูปพร้อมกันใน 1 Push (สูงสุด 3 รูป + 1 Flex = 4 Objects นับเป็น 1 โควตา LINE!)
+    const rawPhotoIds = Array.isArray(info.photoFileIds) && info.photoFileIds.length
+      ? info.photoFileIds
+      : (info.photoFileId ? [info.photoFileId] : []);
+    const uniquePhotoIds = Array.from(new Set(rawPhotoIds.map(x => String(x || '').trim()).filter(Boolean))).slice(0, 3);
+    const imageObjs = uniquePhotoIds.map(fid => ({
+      type: 'image',
+      originalContentUrl: 'https://drive.google.com/thumbnail?id=' + fid + '&sz=w1200',
+      previewImageUrl: 'https://drive.google.com/thumbnail?id=' + fid + '&sz=w400'
+    }));
+    const messages = [flexCard].concat(imageObjs);
+    const adminMessages = [adminFlexCard].concat(imageObjs);
 
     const plainFallbackText =
       '📌 ' + (info.event || 'อัปเดตงาน') + '\n' +
@@ -1633,10 +1809,12 @@ function sendNotification_(info) {
     const adminStaff = activeStaff.filter(s => String(s.role || '').trim().toUpperCase() === 'ADMIN');
     const supStaff = activeStaff.filter(s => String(s.role || '').trim().toUpperCase() === 'SUPERVISOR');
 
+    // A) ผู้กดส่ง / ผู้ขอเบิก (ถ้าส่งมาจาก LIFF ที่ไม่มี replyToken)
     if (info.actorLineUserId && isValidLineTargetId_(info.actorLineUserId)) {
       targetIds.add(String(info.actorLineUserId).trim());
     }
 
+    // B) ช่างผู้รับผิดชอบ (กรณีเปิดงานใหม่ / ปิดงาน / อนุมัติ / โอนเงิน / อัปเดตทีม)
     if (info.notifyAssigneeDirect && info.assignee) {
       const assigneeNames = parseAssignees_(info.assignee);
       assigneeNames.forEach(aName => {
@@ -1646,6 +1824,11 @@ function sendNotification_(info) {
       });
     }
 
+    // C) กฎการส่งหา Admin (ข้อ 4a):
+    // - FINANCE: ส่ง Admin ทุกครั้ง (4a.iii)
+    // - ATTENDANCE: ห้ามส่ง Admin (4a.ii)
+    // - PROGRESS: ส่ง Admin เฉพาะ เสร็จแล้วคับ (รอตรวจรับ), รออะไหล่, ติดปัญหา (รอตัดสินใจ), ยกเลิกงาน (4a.i)
+    // - ADVANCE_PLAN / เคสด่วนพิเศษที่ระบุ includeAdmins: ส่ง Admin
     let notifyAdmins = false;
     if (category === 'FINANCE') {
       notifyAdmins = true;
@@ -1660,6 +1843,9 @@ function sendNotification_(info) {
       adminStaff.forEach(s => targetIds.add(String(s.line_user_id).trim()));
     }
 
+    // D) กฎการส่งหาหัวหน้างาน (ข้อ 4b & 4c):
+    // - ส่งเฉพาะ "หัวหน้างานที่เป็นคนมอบหมายงานนั้น" เท่านั้น (ไม่ส่งรบกวนหัวหน้างานคนอื่น!)
+    // - กรณีกลุ่มการเบิกเงิน (FINANCE): ส่งให้หัวหน้างานที่มอบหมายงานนั้น เฉพาะกรณีที่ผูกกับใบงาน (isTaskLinked)
     const assignerName = String(info.assignedBy || '').trim();
     const shouldCheckSupervisor =
       category === 'PROGRESS' ||
@@ -1670,28 +1856,38 @@ function sendNotification_(info) {
     if (shouldCheckSupervisor && supStaff.length > 0) {
       if (assignerName) {
         const matchedSup = supStaff.find(s => String(s.name || '').trim() === assignerName);
-        if (matchedSup) targetIds.add(String(matchedSup.line_user_id).trim());
+        if (matchedSup) {
+          targetIds.add(String(matchedSup.line_user_id).trim());
+        }
       } else if (supStaff.length === 1 && category !== 'FINANCE') {
+        // กรณีงานเก่าก่อนมีคอลัมน์ assigned_by และในระบบมีหัวหน้างานเพียง 1 คน
         targetIds.add(String(supStaff[0].line_user_id).trim());
       }
     }
 
+    // กรณีระบบยังไม่ได้ผูก LINE User ID รายบุคคลเลย (targetIds ว่าง) จึงค่อย fallback ไปกลุ่มกลาง (ยกเว้น Attendance)
     if (targetIds.size === 0 && category !== 'ATTENDANCE') {
       const rawGroupId = String(settings['LINE_GROUP_ID'] || '').trim();
       if (isValidLineTargetId_(rawGroupId)) targetIds.add(rawGroupId);
     }
 
+    const adminIdSet = {};
+    adminStaff.forEach(s => { adminIdSet[String(s.line_user_id).trim()] = true; });
+
     report.targetCount = targetIds.size;
     targetIds.forEach(toId => {
+      const useAdminMsgs = Boolean(info.adminQuickAction && adminIdSet[toId]);
+      const payloadMsgs = useAdminMsgs ? adminMessages : messages;
+      const fallbackCard = useAdminMsgs ? adminFlexCard : flexCard;
       try {
-        sendLinePush_(channelToken, toId, messages);
+        sendLinePush_(channelToken, toId, payloadMsgs);
         report.sentCount++;
       } catch (pushErr) {
         Logger.log('LINE Push primary failed for ' + toId + ': ' + pushErr.message);
         let recovered = false;
-        if (messages.length > 1) {
+        if (payloadMsgs.length > 1) {
           try {
-            sendLinePush_(channelToken, toId, [flexCard]);
+            sendLinePush_(channelToken, toId, [fallbackCard]);
             report.sentCount++;
             recovered = true;
           } catch (e2) {
@@ -1834,6 +2030,7 @@ function getStaffWorkloadMap_() {
   const activeMainMap = getActiveMainTaskIdMap_();
   const map = {};
   if (sheet && sheet.getLastRow() > 1) {
+    // อ่านคอลัมน์ B (main_task_id) ถึง G (สถานะ) เพื่อกรองเฉพาะงานหลักที่ยังใช้งานอยู่
     const vals = sheet.getRange(2, 2, sheet.getLastRow() - 1, 6).getValues();
     for (let i = 0; i < vals.length; i++) {
       const mtId = String(vals[i][0] || '').trim();
@@ -1846,7 +2043,7 @@ function getStaffWorkloadMap_() {
       }
     }
   }
-  cache.put('STAFF_WORKLOAD_CACHE', JSON.stringify(map), 600);
+  cache.put('STAFF_WORKLOAD_CACHE', JSON.stringify(map), 600); // แคชไว้ 10 นาที
   return map;
 }
 
@@ -1888,6 +2085,9 @@ function generateNextJobCode_() {
   return 'J' + padZero_(maxNum + 1, 2);
 }
 
+/**
+ * แคชงานที่เปิดอยู่ทั้งหมดไว้ในหน่วยความจำ (CacheService) เพื่อให้ค้นหาด้วย job_code ได้ใน ~10ms
+ */
 function getOpenTasksCache_() {
   const cache = CacheService.getScriptCache();
   const cached = cache.get('OPEN_TASKS_CACHE');
@@ -1915,10 +2115,12 @@ function findOpenTaskByJobCode_(rawJobCode, senderStaff) {
   const target = normalizeJobCode_(rawJobCode);
   if (!target) return null;
   const openTasks = getOpenTasksCache_();
+  // 1) ค้นหาจากงานของช่างคนนั้นก่อน (เร็วและแม่นยำที่สุด)
   if (senderStaff && senderStaff.name) {
     const myMatch = openTasks.find(t => t.job_code && t.job_code === target && isAssignedTo_(t.assignee, senderStaff.name));
     if (myMatch) return myMatch;
   }
+  // 2) เผื่อหัวหน้างานหรือเพื่อนร่วมงานรายงานแทน -> ค้นหาจากงานที่เปิดอยู่ทั้งหมด
   return openTasks.find(t => t.job_code && t.job_code === target) || null;
 }
 
@@ -1934,11 +2136,13 @@ function computePlanCutoffAt_(scheduledDateIso, cutoffHHmm) {
   if (scheduledDateIso && /^\d{4}-\d{2}-\d{2}$/.test(scheduledDateIso)) {
     const sd = new Date(scheduledDateIso + 'T00:00:00');
     if (!isNaN(sd.getTime())) {
+      // ตัดรอบ 21:00 น. ของคืนก่อนวันปฏิบัติงาน
       sd.setDate(sd.getDate() - 1);
       sd.setHours(hh, mm, 0, 0);
       cutoffDate = sd;
     }
   }
+  // หากส่งแผนหลังเวลาตัดรอบไปแล้ว ให้เวลา Admin ตรวจแก้ 30 นาทีก่อนระบบส่งอัตโนมัติ
   if (cutoffDate.getTime() <= now.getTime()) {
     cutoffDate = new Date(now.getTime() + 30 * 60000);
   }
@@ -1980,6 +2184,9 @@ function formatAssigneesDisplay_(rawAssignee) {
   return '⭐ ' + list[0] + ', ' + list.slice(1).join(', ') + ' (ทีม ' + list.length + ' คน)';
 }
 
+/**
+ * แจ้งเตือนแบบ Smart Diff เมื่อมีการเพิ่ม/ถอด/สลับตัวช่างในทีม + ลงประวัติใน TaskLogs
+ */
 function notifyTeamChange_(info) {
   try {
     const oldList = parseAssignees_(info.oldAssignee);
@@ -1988,6 +2195,7 @@ function notifyTeamChange_(info) {
     const added = newList.filter(n => oldList.indexOf(n) === -1);
     const stayed = newList.filter(n => oldList.indexOf(n) > -1);
 
+    // 1) บันทึกประวัติการเปลี่ยนทีมใน TaskLogs
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
     const now = formatDateTime_(new Date());
@@ -2006,6 +2214,7 @@ function notifyTeamChange_(info) {
       ]);
     }
 
+    // 2) ส่ง LINE Smart Diff Notification
     const settings = getSettingsMap_();
     if (!isLinePushActive_(settings)) return { added: added, removed: removed, stayed: stayed };
     const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
@@ -2015,6 +2224,7 @@ function notifyTeamChange_(info) {
 
     const newTeamDisp = formatAssigneesDisplay_(newList);
 
+    // A) แจ้งช่างที่ถูกถอดออก (เพื่อไม่ให้ไปทำซ้ำ)
     removed.forEach(name => {
       const uid = staffLineMap[name];
       if (!uid) return;
@@ -2033,6 +2243,7 @@ function notifyTeamChange_(info) {
       } catch (e) {}
     });
 
+    // B) แจ้งช่างที่ถูกเพิ่มเข้ามาใหม่ (ส่งการ์ดงานเต็มรูปแบบ!)
     if (added.length) {
       const addedCard = buildStatusResponseFlex_({
         title: '🆕 คุณถูกเพิ่มเข้าทีมรับผิดชอบงาน',
@@ -2054,6 +2265,7 @@ function notifyTeamChange_(info) {
       });
     }
 
+    // C) แจ้งเพื่อนร่วมทีมเดิมที่ยังอยู่ (ให้รู้ว่ามีการสลับตัวเพื่อนร่วมทีม)
     if (stayed.length && (added.length || removed.length)) {
       const stayText =
         '🔄 อัปเดตเพื่อนร่วมทีมสำหรับงานนี้\n' +
@@ -2071,12 +2283,14 @@ function notifyTeamChange_(info) {
       });
     }
 
+    // D) แจ้งกลุ่มหัวหน้างาน/Admin
     const adminIds = new Set();
     if (settings['LINE_GROUP_ID']) adminIds.add(String(settings['LINE_GROUP_ID']).trim());
     activeStaff.forEach(s => {
       const r = String(s.role || '').toUpperCase();
       if (r === 'ADMIN' || r === 'SUPERVISOR') adminIds.add(String(s.line_user_id).trim());
     });
+    // ไม่ส่งซ้ำให้คนที่ได้การ์ดข้างบนไปแล้ว
     const alreadyNotified = new Set([...removed, ...added, ...stayed].map(n => staffLineMap[n]).filter(Boolean));
     const summaryCard = buildStatusResponseFlex_({
       title: '🔄 ปรับเปลี่ยนทีมผู้รับผิดชอบ',
@@ -2111,6 +2325,7 @@ function getLiffPickerData(params) {
   const settings = getSettingsMap_();
   const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
 
+  // แสดงเฉพาะช่างที่ active และผูก line_user_id แล้วเท่านั้น
   const linkedStaff = getSheetObjects_(SHEETS.STAFF)
     .filter(s => isTrue_(s.is_active) && String(s.line_user_id || '').trim() !== '');
   const workloadMap = getStaffWorkloadMap_();
@@ -2118,6 +2333,7 @@ function getLiffPickerData(params) {
   const teams = getActiveTeamsList_().map(t => ({
     team_id: t.team_id,
     name: t.name,
+    // กรองเฉพาะสมาชิกที่ยังมีตัวตนและผูก LINE แล้ว
     members: t.members.filter(m => linkedStaff.some(s => s.name === m))
   })).filter(t => t.members.length > 0);
 
@@ -2138,6 +2354,7 @@ function getLiffPickerData(params) {
     return ra - rb;
   });
 
+  // โหมด 1: ปรับ / สลับตัวทีมช่างในงานที่มีอยู่แล้ว (SWAP)
   if (p.swapToken) {
     const raw = cache.get(String(p.swapToken).trim());
     if (!raw) return { ok: false, error: 'ลิงก์ปรับทีมหมดอายุแล้ว กรุณาพิมพ์ "เปลี่ยนทีม" ใน LINE เพื่อเปิดใหม่อีกครั้ง' };
@@ -2167,6 +2384,7 @@ function getLiffPickerData(params) {
     };
   }
 
+  // โหมด 2: สร้างแผนงานล่วงหน้า + ส่งขออนุมัติ Admin (PLAN)
   if (p.planToken) {
     const raw = cache.get(String(p.planToken).trim());
     if (!raw) return { ok: false, error: 'ลิงก์ส่งแผนงานหมดอายุแล้ว กรุณากด "ส่งแผนงานล่วงหน้า" ใน LINE ใหม่อีกครั้ง' };
@@ -2187,13 +2405,14 @@ function getLiffPickerData(params) {
       suggestedJobCode: generateNextJobCode_(),
       defaultScheduledDate: tomorrowIso,
       mainTasks: mainTasks,
-      presetLocations: PRESET_LOCATIONS,
+      presetLocations: getPresetLocations_(settings),
       currentAssignees: [],
       staffList: staffCards,
       teams: teams
     };
   }
 
+  // โหมด 3: Admin แก้ไขและอนุมัติแผนงานล่วงหน้า (PLAN_EDIT)
   if (p.planEditToken) {
     const raw = cache.get(String(p.planEditToken).trim());
     if (!raw) return { ok: false, error: 'ลิงก์แก้ไขแผนงานหมดอายุแล้ว กรุณากดปุ่มแก้ไขบนการ์ดแผนงานใน LINE ใหม่อีกครั้ง' };
@@ -2212,7 +2431,7 @@ function getLiffPickerData(params) {
       orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
       cutoffTime: String(settings['PLAN_AUTO_APPROVE_TIME'] || '21:00'),
       mainTasks: mainTasks,
-      presetLocations: PRESET_LOCATIONS,
+      presetLocations: getPresetLocations_(settings),
       jobInfo: {
         taskId: task.task_id,
         mainTaskId: task.main_task_id,
@@ -2228,6 +2447,7 @@ function getLiffPickerData(params) {
     };
   }
 
+  // โหมด 4: มอบหมายงานใหม่หลายคนพร้อมกัน (ASSIGN)
   if (p.draftId) {
     const raw = cache.get(String(p.draftId).trim());
     if (!raw) return { ok: false, error: 'คำสั่งเปิดงานใหม่หมดอายุแล้ว กรุณาส่งภาพ/แท็ก "เปิดงานใหม่" ใน LINE อีกครั้ง' };
@@ -2372,8 +2592,10 @@ function submitLiffAdvancePlan(payload) {
     photoFileId: driveFileId
   };
 
+  // ส่งการ์ดขออนุมัติ 1 การ์ดต่อ 1 งาน ให้ Admin ทุกคน
   pushAdvancePlanToAdmins_(channelToken, planInfo);
 
+  // ส่งการ์ดยืนยันกลับห้องแชทหัวหน้างานที่ส่งแผน
   if (channelToken && planMeta.chatId) {
     const confirmCard = buildStatusResponseFlex_({
       title: '📤 ส่งแผนงานขออนุมัติ Admin แล้ว',
@@ -2447,6 +2669,7 @@ function submitLiffPlanEditApprove(payload) {
   if (p.location !== undefined) subSheet.getRange(rowIdx, 20).setValue(String(p.location || '').trim());
   subSheet.getRange(rowIdx, 22).setValue(jobCode);
 
+  // อนุมัติและยิงการ์ดงานเข้า LINE ช่างทุกคนทันที!
   const res = approveAdvancePlan_(editMeta.taskId, editMeta.actorName || 'Admin', false, 'Admin แก้ไขแผนและอนุมัติส่งงาน');
   return {
     ok: true,
@@ -2509,6 +2732,7 @@ function approveAdvancePlan_(taskId, approverName, isAutoDispatch, customNote) {
     'รอดำเนินการ', noteText, approverName || 'Admin', '[]', '[]', now
   ]);
 
+  // ส่งการ์ดมอบหมายงานเข้า LINE ของช่างทุกคนที่เกี่ยวข้อง + หัวหน้างานที่เสนอแผน + Admin (รหัสงานใหญ่พิเศษ!)
   sendNotification_({
     event: isAutoDispatch ? '⏰ มอบหมายงานล่วงหน้าอัตโนมัติ (ครบเวลาตัดรอบ)' : '✅ อนุมัติแผนงาน — มอบหมายงานใหม่',
     mainTaskTitle: mtTitle,
@@ -2562,6 +2786,7 @@ function rejectAdvancePlan_(taskId, approverName) {
     'Admin ตีกลับ/ไม่อนุมัติแผนงานล่วงหน้าโดย ' + approverName, approverName || 'Admin', '[]', '[]', now
   ]);
 
+  // แจ้งหัวหน้างานที่เสนอแผน
   const settings = getSettingsMap_();
   const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
   const submitterName = String(row[22] || '').trim();
@@ -2644,6 +2869,7 @@ function submitLiffTeamSwap(payload) {
     newAssignee: newAssigneeStr
   });
 
+  // ส่งการ์ดยืนยันกลับไปยังห้องแชทของหัวหน้างานที่กดเปิด LIFF
   const settings = getSettingsMap_();
   const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
   if (channelToken && swapMeta.chatId) {
@@ -2673,3 +2899,273 @@ function submitLiffTeamSwap(payload) {
   };
 }
 
+// ============================================================================
+// 15. ROUTINE WORK MANAGEMENT (งานประจำวัน / แม่บ้าน — แยกจาก SubTasks)
+// ============================================================================
+function ensureRoutineSheets_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureSheet_(ss, SHEETS.ROUTINE_TEMPLATES, [
+    'routine_id', 'title', 'location', 'assignee', 'frequency',
+    'frequency_days', 'due_time', 'drive_folder_id', 'drive_folder_url',
+    'is_active', 'created_at'
+  ], '#0f766e');
+  ensureSheet_(ss, SHEETS.ROUTINE_LOGS, [
+    'log_id', 'routine_id', 'work_date', 'title', 'location',
+    'staff_name', 'line_user_id', 'status', 'photo_urls',
+    'verification_code', 'note', 'timestamp'
+  ], '#0369a1');
+}
+
+function isRoutineDueOnDate_(tpl, dateObj) {
+  if (!tpl || !isTrue_(tpl.is_active)) return false;
+  const d = dateObj instanceof Date ? dateObj : new Date();
+  const freq = String(tpl.frequency || 'DAILY').trim().toUpperCase();
+  const dow = d.getDay(); // 0=Sun..6=Sat
+  const dom = d.getDate(); // 1..31
+  if (freq === 'DAILY') return true;
+  if (freq === 'WEEKDAYS') return dow >= 1 && dow <= 5;
+  if (freq === 'WEEKLY') {
+    const rawDays = String(tpl.frequency_days || '').split(/[,;\s]+/).map(x => parseInt(x, 10)).filter(n => !isNaN(n));
+    return rawDays.length ? rawDays.indexOf(dow) > -1 : (dow === 1);
+  }
+  if (freq === 'MONTHLY') {
+    const rawDates = String(tpl.frequency_days || '').split(/[,;\s]+/).map(x => parseInt(x, 10)).filter(n => !isNaN(n));
+    return rawDates.length ? rawDates.indexOf(dom) > -1 : (dom === 1);
+  }
+  return true;
+}
+
+function getRoutineMonthlyDriveFolder_(dateObj) {
+  const d = dateObj instanceof Date ? dateObj : new Date();
+  const tz = Session.getScriptTimeZone();
+  const ym = Utilities.formatDate(d, tz, 'yyyy-MM');
+  const rootFolder = createDriveFolderForMainTask_(0, 'งานประจำ_Routine');
+  const parent = DriveApp.getFolderById(rootFolder.id);
+  const existing = parent.getFoldersByName(ym);
+  const sub = existing.hasNext() ? existing.next() : parent.createFolder(ym);
+  try { sub.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+  return { id: sub.getId(), url: sub.getUrl(), parentUrl: rootFolder.url };
+}
+
+function buildRoutineChecklistForDate_(workDateIso) {
+  ensureRoutineSheets_();
+  const tz = Session.getScriptTimeZone();
+  const targetIso = /^\d{4}-\d{2}-\d{2}$/.test(String(workDateIso || '').trim())
+    ? String(workDateIso).trim()
+    : Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  const targetDate = new Date(targetIso + 'T09:00:00');
+
+  const templates = getSheetObjects_(SHEETS.ROUTINE_TEMPLATES)
+    .filter(t => isTrue_(t.is_active))
+    .map(t => ({
+      routine_id: String(t.routine_id || ''),
+      title: String(t.title || ''),
+      location: String(t.location || ''),
+      assignee: String(t.assignee || ''),
+      frequency: String(t.frequency || 'DAILY').toUpperCase(),
+      frequency_days: String(t.frequency_days || ''),
+      due_time: String(t.due_time || '17:00'),
+      drive_folder_url: String(t.drive_folder_url || ''),
+      is_active: true,
+      is_due: isRoutineDueOnDate_(t, targetDate)
+    }));
+
+  const logs = getSheetObjects_(SHEETS.ROUTINE_LOGS).filter(l => {
+    const wd = (l.work_date instanceof Date)
+      ? Utilities.formatDate(l.work_date, tz, 'yyyy-MM-dd')
+      : String(l.work_date || '').slice(0, 10);
+    return wd === targetIso;
+  });
+
+  const logByRoutine = {};
+  logs.forEach(l => {
+    const rid = String(l.routine_id || '').trim();
+    if (!rid) return;
+    let urls = [];
+    try { urls = JSON.parse(l.photo_urls || '[]'); } catch (e) { if (l.photo_urls) urls = [String(l.photo_urls)]; }
+    logByRoutine[rid] = {
+      log_id: String(l.log_id || ''),
+      status: String(l.status || 'เสร็จแล้ว'),
+      staff_name: String(l.staff_name || ''),
+      photo_urls: Array.isArray(urls) ? urls : [],
+      verification_code: String(l.verification_code || ''),
+      note: String(l.note || ''),
+      timestamp: (l.timestamp instanceof Date) ? formatDateTime_(l.timestamp) : String(l.timestamp || '')
+    };
+  });
+
+  const checklist = templates.filter(t => t.is_due).map(t => {
+    const lg = logByRoutine[t.routine_id] || null;
+    return {
+      routine_id: t.routine_id,
+      title: t.title,
+      location: t.location,
+      assignee: t.assignee,
+      frequency: t.frequency,
+      frequency_days: t.frequency_days,
+      due_time: t.due_time,
+      done: Boolean(lg),
+      log_status: lg ? lg.status : 'ยังไม่ส่ง',
+      done_by: lg ? lg.staff_name : '',
+      done_at: lg ? lg.timestamp : '',
+      photo_urls: lg ? lg.photo_urls : [],
+      verification_code: lg ? lg.verification_code : '',
+      note: lg ? lg.note : ''
+    };
+  });
+
+  return { workDate: targetIso, templates: templates, checklist: checklist, logsCount: logs.length };
+}
+
+function getRoutineBoardData(token, workDateIso) {
+  requireAuth_(token, false);
+  const res = buildRoutineChecklistForDate_(workDateIso);
+  const staffList = getSheetObjects_(SHEETS.STAFF)
+    .filter(s => isTrue_(s.is_active))
+    .map(s => ({ staff_id: s.staff_id, name: s.name, role: s.role, line_user_id: s.line_user_id || '' }));
+  res.staffList = staffList;
+  return res;
+}
+
+function saveRoutineTemplate(token, payload) {
+  requireAuth_(token, true);
+  ensureRoutineSheets_();
+  const p = payload || {};
+  const title = String(p.title || '').trim();
+  if (!title) throw new Error('กรุณาระบุชื่องานประจำ');
+
+  const assigneeStr = formatAssignees_(p.assignees || p.assignee || '');
+  const freq = String(p.frequency || 'DAILY').trim().toUpperCase();
+  const freqDays = String(p.frequency_days || '').trim();
+  const dueTime = String(p.due_time || '17:00').trim() || '17:00';
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.ROUTINE_TEMPLATES);
+  const now = formatDateTime_(new Date());
+
+  if (p.routine_id) {
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === String(p.routine_id)) {
+        sheet.getRange(i + 1, 2).setValue(title);
+        sheet.getRange(i + 1, 3).setValue(String(p.location || '').trim());
+        sheet.getRange(i + 1, 4).setValue(assigneeStr);
+        sheet.getRange(i + 1, 5).setValue(freq);
+        sheet.getRange(i + 1, 6).setNumberFormat('@').setValue(freqDays);
+        sheet.getRange(i + 1, 7).setNumberFormat('@').setValue(dueTime);
+        sheet.getRange(i + 1, 10).setValue(p.is_active !== false);
+        invalidateStaffWorkloadCache_();
+        return { success: true, count: 1 };
+      }
+    }
+    throw new Error('ไม่พบแม่แบบงานประจำที่ต้องการแก้ไข');
+  }
+
+  // รองรับใส่หลายห้อง/จุดพร้อมกัน (คั่นด้วยจุลภาค , หรือขึ้นบรรทัดใหม่) สร้างเป็น 1 แถวต่อ 1 ห้องทันที!
+  const rawLoc = String(p.location || '').trim();
+  const locList = rawLoc
+    ? rawLoc.split(/[,，\n]+/).map(x => x.trim()).filter(Boolean)
+    : [''];
+
+  const folder = createDriveFolderForMainTask_(0, 'งานประจำ_Routine');
+  const existing = sheet.getDataRange().getValues();
+  let maxNum = 0;
+  for (let i = 1; i < existing.length; i++) {
+    const m = String(existing[i][0] || '').match(/(\d+)$/);
+    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+  }
+
+  const createdIds = [];
+  locList.forEach(loc => {
+    maxNum++;
+    const rid = 'RT-' + padZero_(maxNum, 3);
+    const nextRow = sheet.getLastRow() + 1;
+    sheet.getRange(nextRow, 1, 1, 11).setValues([[
+      rid, title, loc, assigneeStr, freq, freqDays, dueTime,
+      folder.id, folder.url, true, now
+    ]]);
+    sheet.getRange(nextRow, 6).setNumberFormat('@').setValue(freqDays);
+    sheet.getRange(nextRow, 7).setNumberFormat('@').setValue(dueTime);
+    createdIds.push(rid);
+  });
+
+  invalidateStaffWorkloadCache_();
+  return { success: true, count: createdIds.length, routine_ids: createdIds };
+}
+
+function deleteRoutineTemplate(token, routineId) {
+  requireAuth_(token, true);
+  ensureRoutineSheets_();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.ROUTINE_TEMPLATES);
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(routineId)) {
+      sheet.deleteRow(i + 1);
+      invalidateStaffWorkloadCache_();
+      return { success: true };
+    }
+  }
+  throw new Error('ไม่พบแม่แบบงานประจำ');
+}
+
+function maybeSendDailyRoutineSummary_(settings) {
+  try {
+    const targetHHmm = String((settings && settings['ROUTINE_SUMMARY_TIME']) || '').trim();
+    if (!/^\d{1,2}:\d{2}$/.test(targetHHmm)) return; // เว้นว่าง = ไม่ส่งอัตโนมัติ (ประหยัดโควตา LINE)
+    if (!isLinePushActive_(settings)) return;
+
+    const tz = Session.getScriptTimeZone();
+    const now = new Date();
+    const todayIso = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty('ROUTINE_SUMMARY_SENT_DATE') === todayIso) return;
+
+    const parts = targetHHmm.split(':');
+    const targetMins = Number(parts[0]) * 60 + Number(parts[1]);
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    if (nowMins < targetMins) return;
+
+    const board = buildRoutineChecklistForDate_(todayIso);
+    if (!board.checklist || board.checklist.length === 0) {
+      props.setProperty('ROUTINE_SUMMARY_SENT_DATE', todayIso);
+      return;
+    }
+
+    const doneItems = board.checklist.filter(x => x.done);
+    const pendingItems = board.checklist.filter(x => !x.done);
+    const issueItems = board.checklist.filter(x => x.log_status === 'แจ้งผิดปกติ');
+
+    let msg =
+      '🔁 สรุปงานประจำวัน (' + todayIso + ')\n' +
+      '━━━━━━━━━━━━━━━\n' +
+      '✅ ส่งแล้ว: ' + doneItems.length + ' / ' + board.checklist.length + ' รายการ\n';
+    if (issueItems.length) {
+      msg += '🚨 พบจุดผิดปกติ: ' + issueItems.length + ' รายการ\n';
+    }
+    if (pendingItems.length) {
+      msg += '\n⬜ ยังไม่ได้ส่ง (' + pendingItems.length + ' รายการ):\n' +
+        pendingItems.slice(0, 12).map((p, idx) =>
+          (idx + 1) + '. ' + p.title + (p.location ? ' (' + p.location + ')' : '') + ' — ' + (p.assignee || '-')
+        ).join('\n') +
+        (pendingItems.length > 12 ? '\n...และอีก ' + (pendingItems.length - 12) + ' รายการ' : '');
+    } else {
+      msg += '🎉 ส่งงานประจำครบทุกจุดแล้ววันนี้!';
+    }
+
+    const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+    const recipients = getSheetObjects_(SHEETS.STAFF)
+      .filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id))
+      .filter(s => {
+        const r = String(s.role || '').toUpperCase();
+        return r === 'ADMIN' || r === 'SUPERVISOR';
+      })
+      .map(s => String(s.line_user_id).trim());
+
+    Array.from(new Set(recipients)).forEach(uid => {
+      try { sendLinePush_(channelToken, uid, [{ type: 'text', text: msg }]); } catch (e) {}
+    });
+    props.setProperty('ROUTINE_SUMMARY_SENT_DATE', todayIso);
+  } catch (e) {
+    Logger.log('maybeSendDailyRoutineSummary_ warn: ' + e.message);
+  }
+}
