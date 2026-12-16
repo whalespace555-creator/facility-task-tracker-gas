@@ -1574,9 +1574,9 @@
       document.getElementById('navUserName').textContent = STATE.user.name;
       document.getElementById('navUserRoleBadge').textContent = roleBadgeText;
       document.getElementById('btnAddMainTask').classList.toggle('hidden', !isManager);
-      // เฉพาะ Admin เท่านั้นที่เห็นและจัดการเมนู "ตั้งค่า & ทีมงาน" และปุ่มดูงานที่ซ่อนได้
-      document.getElementById('btnOpenSettings').classList.toggle('hidden', !isAdmin);
-      document.getElementById('btnShowHidden').classList.toggle('hidden', !isAdmin);
+      // Admin และหัวหน้างานมีสิทธิ์จัดการเมนู "ตั้งค่า & ทีมงาน" และปุ่มดูงานที่ซ่อนได้เท่ากัน (ยกเว้นการอนุมัติแผนงานล่วงหน้า)
+      document.getElementById('btnOpenSettings').classList.toggle('hidden', !isManager);
+      document.getElementById('btnShowHidden').classList.toggle('hidden', !isManager);
       STATE.showHiddenTasks = false;
 
       // จำกัดตัวเลือกปิดงาน/ตรวจรับเฉพาะ Admin และหัวหน้างาน
@@ -2213,11 +2213,11 @@
                         class="px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-sm transition">
                         📷 อัปเดต / ภาพ
                       </button>
-                      ${STATE.user && STATE.user.role === 'ADMIN' && t.status === 'เสร็จสิ้น' ? (
+                      ${isAdmin && t.status === 'เสร็จสิ้น' ? (
               t.is_hidden
                 ? `<button onclick="toggleSubTaskHidden('${escapeAttr(t.task_id)}', false)" title="เลิกซ่อนรายการนี้"
                               class="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-sm transition">👁️ เลิกซ่อน</button>`
-                : `<button onclick="toggleSubTaskHidden('${escapeAttr(t.task_id)}', true)" title="ซ่อนงานที่เสร็จสิ้นแล้ว (เฉพาะ Admin)"
+                : `<button onclick="toggleSubTaskHidden('${escapeAttr(t.task_id)}', true)" title="ซ่อนงานที่เสร็จสิ้นแล้ว (Admin / หัวหน้างาน)"
                               class="px-2.5 py-1.5 rounded-lg bg-slate-600 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm transition">🙈 ซ่อน</button>`
             ) : ''}
                       ${isAdmin && t.status === 'เสร็จสิ้น' ? `
@@ -3300,9 +3300,9 @@
           { x: 1666, w: 834, icon: '⏰', title: 'เกินกำหนดของฉัน', sub: 'งานของฉันที่เลยกำหนด', c1: '#dc2626', c2: '#991b1b', badge: '👷 เมนูช่าง' }
         ]
         : [
-          { x: 0, w: 833, icon: '📅', title: 'ส่งแผนงานล่วงหน้า', sub: 'จัดแผนทีมช่าง (LIFF)', c1: '#4f46e5', c2: '#3730a3', badge: '👑 เฉพาะหัวหน้างาน' },
+          { x: 0, w: 833, icon: '📅', title: 'ส่งแผนงานล่วงหน้า', sub: 'สร้างแผนทีมช่าง (LIFF)', c1: '#4f46e5', c2: '#3730a3', badge: '👑 เฉพาะหัวหน้างาน' },
           { x: 833, w: 833, icon: '🔥', title: 'งานด่วน', sub: 'รายการด่วน / ด่วนมาก', c1: '#ea580c', c2: '#c2410c', badge: '👑 เฉพาะหัวหน้างาน' },
-          { x: 1666, w: 834, icon: '⏰', title: 'งานเกินกำหนด', sub: 'ติดตามงานเลยกำหนด', c1: '#dc2626', c2: '#991b1b', badge: '👑 เฉพาะหัวหน้างาน' }
+          { x: 1666, w: 834, icon: '🆕', title: 'เปิดงานใหม่', sub: 'แจ้งงาน • มอบหมายทีมช่าง', c1: '#059669', c2: '#047857', badge: '👑 เฉพาะหัวหน้างาน' }
         ];
 
       row1.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
