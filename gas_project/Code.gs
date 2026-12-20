@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v3.6.0';
+const APP_VERSION = 'v3.6.1';
 const ROOT_FOLDER_NAME = 'FacilityTask_Images';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง
@@ -476,7 +476,8 @@ function getDashboardData(token) {
       staff_id: s.staff_id,
       name: s.name,
       role: s.role,
-      department: s.department
+      department: s.department,
+      pay_type: normalizePayType_(s.pay_type)
     }));
 
   return {
@@ -536,7 +537,8 @@ function getReportData(token) {
       staff_id: s.staff_id,
       name: s.name,
       role: s.role,
-      department: s.department
+      department: s.department,
+      pay_type: normalizePayType_(s.pay_type)
     }));
 
   const attendance = getSheetObjects_(SHEETS.ATTENDANCE).map(a => ({
@@ -1703,13 +1705,13 @@ function deleteStaffMember(token, staffId) {
 
 function saveStaffMember(token, payload) {
   requireAuth_(token, 'SUPERVISOR');
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(SHEETS.STAFF);
+  const sheet = ensureStaffPayTypeColumn_();
   const data = sheet.getDataRange().getValues();
 
   const name = String(payload.name || '').trim();
   const pin = String(payload.pin || '').trim();
   const role = String(payload.role || 'STAFF').toUpperCase();
+  const payType = normalizePayType_(payload.pay_type);
   if (!name) throw new Error('กรุณาระบุชื่อผู้ใช้งาน');
   if (!pin || pin.length < 4) throw new Error('กรุณากำหนดรหัส PIN อย่างน้อย 4 หลัก');
 
@@ -1725,6 +1727,7 @@ function saveStaffMember(token, payload) {
         const lineUid = String(payload.line_user_id || '').trim();
         sheet.getRange(i + 1, 7).setValue(isAct);
         sheet.getRange(i + 1, 8).setNumberFormat('@').setValue(lineUid);
+        sheet.getRange(i + 1, 9).setValue(payType);
         invalidateStaffWorkloadCache_();
         if (lineUid) { try { syncUserRichMenu_(lineUid, isAct ? role : 'INACTIVE'); } catch (e) {} }
         return { success: true };
@@ -1740,9 +1743,9 @@ function saveStaffMember(token, payload) {
   const newId = 'STF-' + padZero_(maxNum + 1, 3);
   const newRow = sheet.getLastRow() + 1;
   const newLineUid = String(payload.line_user_id || '').trim();
-  sheet.getRange(newRow, 1, 1, 8).setValues([[
+  sheet.getRange(newRow, 1, 1, 9).setValues([[
     newId, name, role, pin, payload.department || 'งานอาคารสถานที่',
-    payload.email || '', true, newLineUid
+    payload.email || '', true, newLineUid, payType
   ]]);
   sheet.getRange(newRow, 4).setNumberFormat('@').setValue(pin);
   sheet.getRange(newRow, 8).setNumberFormat('@').setValue(newLineUid);
@@ -2678,6 +2681,24 @@ function ensureAttendanceExtraColumns_() {
     'ot_claim_type', 'ot_status', 'ot_approved_by', 'ot_approved_at',
     'effective_out_time', 'raw_timestamp', 'lat', 'lng', 'gps_distance_m'
   ], '#0369a1');
+}
+
+function ensureStaffPayTypeColumn_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return ensureSheet_(ss, SHEETS.STAFF, [
+    'staff_id', 'name', 'role', 'pin', 'department', 'email', 'is_active', 'line_user_id', 'pay_type'
+  ], '#1e40af');
+}
+
+function normalizePayType_(raw) {
+  const s = String(raw || '').trim().toUpperCase();
+  if (s === 'MONTHLY_NO_OT' || s === 'DAILY_OT' || s === 'HOURLY_NO_OT' || s === 'MONTHLY_OT') return s;
+  return 'MONTHLY_OT';
+}
+
+function isOtEligiblePayType_(payType) {
+  const pt = normalizePayType_(payType);
+  return pt === 'MONTHLY_OT' || pt === 'DAILY_OT';
 }
 
 /**
@@ -4200,6 +4221,11 @@ function maybeAutoClockOutMissingStaff_(settings) {
     const workEndMin = Number(workEndParts[0]) * 60 + Number(workEndParts[1]);
 
     const rows = getSheetObjects_(SHEETS.ATTENDANCE);
+    const staffPayTypeMap = {};
+    getCachedStaffList_().forEach(st => {
+      const nm = String(st.name || '').trim();
+      if (nm) staffPayTypeMap[nm] = normalizePayType_(st.pay_type);
+    });
     const isCheckIn = act => act === 'มา' || act.indexOf('in') > -1;
     const isCheckOut = act => act === 'กลับ' || act.indexOf('out') > -1;
 
@@ -4227,6 +4253,8 @@ function maybeAutoClockOutMissingStaff_(settings) {
       Object.keys(byStaff).forEach(nm => {
         const info = byStaff[nm];
         if (!info.hasIn || info.hasOut) return;
+        // พนักงานรายชั่วโมง (HOURLY_NO_OT) ไม่เดาเวลาเลิก 17:00 ให้ -> ปล่อยขึ้นป้ายรอหัวหน้ากรอกเวลาออกจริง เพื่อไม่ให้คิดชั่วโมงผิด
+        if (staffPayTypeMap[nm] === 'HOURLY_NO_OT') return;
         seq++;
         let outHm = workEndRaw;
         let noteTxt = '(ระบบลงเวลาให้หลัง 22:00 น.)';
