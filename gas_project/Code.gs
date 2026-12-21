@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v4.1.0';
+const APP_VERSION = 'v4.2.0';
 const ROOT_FOLDER_NAME = 'FacilityTask_Images';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง (พร้อมต่ออายุอัตโนมัติขณะใช้งาน)
@@ -609,6 +609,7 @@ function getPublicInitInfo() {
     webLoginAdminOnly: adminOnly,
     otpEnabled: otpEnabled,
     projectsEnabled: (String(settings['ENABLE_PROJECTS'] || 'FALSE').toUpperCase() === 'TRUE') && (typeof ProjectService_isInstalled_ === 'function'),
+    bridgeEnabled: (String(settings['TECHSTOCK_BRIDGE_ENABLED'] || 'FALSE').toUpperCase() === 'TRUE') && Boolean(String(settings['TECHSTOCK_BRIDGE_URL'] || '').trim()) && (typeof BridgeService_isInstalled_ === 'function'),
     staffList: staff
   };
 }
@@ -2228,6 +2229,7 @@ function saveStaffMember(token, payload) {
         sheet.getRange(i + 1, 9).setValue(payType);
         invalidateStaffWorkloadCache_();
         if (lineUid) { try { syncUserRichMenu_(lineUid, isAct ? role : 'INACTIVE'); } catch (e) {} }
+        if (typeof BridgeService_autoSyncSingleStaff_ === 'function') { try { BridgeService_autoSyncSingleStaff_(payload.staff_id); } catch (e) {} }
         return { success: true };
       }
     }
@@ -2254,6 +2256,7 @@ function saveStaffMember(token, payload) {
   sheet.getRange(newRow, 8).setNumberFormat('@').setValue(newLineUid);
   invalidateStaffWorkloadCache_();
   if (newLineUid) { try { syncUserRichMenu_(newLineUid, role); } catch (e) {} }
+  if (typeof BridgeService_autoSyncSingleStaff_ === 'function') { try { BridgeService_autoSyncSingleStaff_(newId); } catch (e) {} }
   return { success: true, staff_id: newId };
 }
 
