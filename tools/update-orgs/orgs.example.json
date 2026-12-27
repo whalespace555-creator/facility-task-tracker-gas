@@ -3,7 +3,8 @@
     "name": "SPC",
     "googleAccount": "owner-of-spc@gmail.com",
     "scriptId": "PASTE_SCRIPT_ID",
-    "deploymentId": "PASTE_DEPLOYMENT_ID"
+    "deploymentId": "PASTE_DEPLOYMENT_ID",
+    "source": "../../../sbac-task/gas_project"
   },
   "sbac": {
     "name": "SBAC",
