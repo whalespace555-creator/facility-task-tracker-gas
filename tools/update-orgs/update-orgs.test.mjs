@@ -10,9 +10,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_APP = { executeAs: 'USER_DEPLOYING', access: 'ANYONE_ANONYMOUS' };
 const manifest = (webapp = WEB_APP) => JSON.stringify({ timeZone: 'Asia/Bangkok', webapp });
+const code = (version, folder, places) => `const APP_VERSION = '${version}';\nconst ROOT_FOLDER_NAME = '${folder}';\nconst PRESET_LOCATIONS = [\n  '${places}'\n];\n`;
 const project = (version, webapp) => [
   { name: 'appsscript', type: 'JSON', source: manifest(webapp) },
-  { name: 'Code', type: 'SERVER_JS', source: `const APP_VERSION = '${version}';\n` },
+  { name: 'Code', type: 'SERVER_JS', source: code(version, 'Own $& folder', 'Own building') },
   { name: 'Index', type: 'HTML', source: `<p>${version}</p>\n` }
 ];
 
@@ -25,7 +26,7 @@ function setup(t, change = () => {}) {
   });
   const source = path.join(dir, 'source');
   fs.mkdirSync(source);
-  fs.writeFileSync(path.join(source, 'Code.gs'), "const APP_VERSION = 'v2';\r\n");
+  fs.writeFileSync(path.join(source, 'Code.gs'), code('v2', 'Shared folder', 'Shared building').replaceAll('\n', '\r\n'));
   fs.writeFileSync(path.join(source, 'Index.html'), '<p>v2</p>\n');
   fs.writeFileSync(path.join(source, 'New.gs'), 'function added() {}\n');
   fs.writeFileSync(path.join(source, 'demo_preview.html'), 'sample');
@@ -74,6 +75,7 @@ test('updates every organization, each with its own account, and a second run ha
   assert.equal(scriptA.deployments.liveA, 2);
   assert.equal(scriptB.deployments.liveB, 2);
   assert.match(file(scriptA.versions[1], 'Code'), /v2/);
+  assert.equal(file(scriptA.versions[1], 'Code'), code('v2', 'Own $& folder', 'Own building'));
   assert.equal(file(scriptA.versions[1], 'OnlyHere'), 'function own() {}');
   assert.equal(file(scriptB.versions[1], 'demo_preview'), undefined);
   assert.deepEqual(JSON.parse(file(scriptB.versions[1], 'appsscript')), JSON.parse(manifest()));
@@ -116,7 +118,7 @@ test('a new organization gets the code and the web app setting, with nothing dep
   assert.ok(ok, out);
   assert.match(out, /deploy it once by hand/);
   const { scriptA } = s.google();
-  assert.match(file(scriptA.head, 'Code'), /v2/);
+  assert.equal(file(scriptA.head, 'Code'), code('v2', 'Shared folder', 'Shared building'));
   assert.deepEqual(JSON.parse(file(scriptA.head, 'appsscript')), { timeZone: 'Asia/Bangkok', webapp: WEB_APP });
   assert.equal(scriptA.versions.length, 0);
 });
@@ -126,6 +128,7 @@ for (const [name, change, message] of [
   ['the test deployment', ({ orgs, a }) => { orgs[a].deploymentId = 'testA'; }, /\/dev/],
   ['a deployment of another script', ({ orgs, a, b }) => { orgs[a].deploymentId = 'other'; }, /does not belong/],
   ['a web app that runs as the visitor', ({ google }) => { google.scriptA.head = project('v1', { executeAs: 'USER_ACCESSING', access: 'ANYONE' }); }, /Execute as: Me/],
+  ['code with no folder name of its own', ({ google }) => { google.scriptA.versions[0][1].source = "const APP_VERSION = 'v1';"; }, /Could not find ROOT_FOLDER_NAME/],
   ['two organizations sharing one script', ({ orgs, a, b }) => { orgs[b].scriptId = 'scriptA'; }, /same scriptId/]
 ]) {
   test(`stops before changing anything: ${name}`, t => {

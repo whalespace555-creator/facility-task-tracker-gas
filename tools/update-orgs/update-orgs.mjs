@@ -12,6 +12,7 @@
  *   node update-orgs.mjs --apply                  update all of them
  *   node update-orgs.mjs --only spc --from backups/spc/<time>/live --apply      go back to a backup
  *
+ * Each organization keeps its own photo folder name and default locations from its Code.gs.
  * It replaces code only. Sheets, settings, photos and web app addresses stay as they are.
  */
 import { spawnSync } from 'node:child_process';
@@ -26,6 +27,7 @@ const CLASP = path.join(HERE, 'node_modules/@google/clasp/build/src/index.js');
 const DEFAULT_SOURCE = '../../gas_project';
 const MANIFEST = 'appsscript.json';
 const NOT_APP_CODE = ['demo_preview']; // a design sample in sbac-task, not part of the app
+const ORG_VALUES = ['ROOT_FOLDER_NAME', 'PRESET_LOCATIONS']; // values in Code.gs that belong to one organization
 const WEB_APP = { executeAs: 'USER_DEPLOYING', access: 'ANYONE_ANONYMOUS' };
 
 const { values: opts } = parseArgs({
@@ -104,6 +106,18 @@ function withWebApp(manifestText) {
   return manifestText;
 }
 
+/** Put the organization's own folder name and locations into the new Code.gs. */
+function keepOrgValues(newCode, currentCode) {
+  for (const name of ORG_VALUES) {
+    const pattern = new RegExp(`^const ${name}\\s*=\\s*(?:'[^'\\n]*'|"[^"\\n]*"|\\[[^\\]]*\\])`, 'm');
+    const own = currentCode.match(pattern)?.[0];
+    if (!own || !pattern.test(newCode)) throw new Error(`Could not find ${name} in both the current and the new Code.gs. Nothing was changed.`);
+    console.log(`  Keeps its own ${own.replace(/^const /, '').replace(/\s+/g, ' ')}`);
+    newCode = newCode.replace(pattern, () => own);
+  }
+  return newCode;
+}
+
 /** Google can serve the old version for a few seconds after a deploy, so try a few times. */
 async function checkLive(org, wantedVersion) {
   const url = `https://script.google.com/macros/s/${org.deploymentId}/exec?health=1`;
@@ -156,6 +170,10 @@ async function updateOrg(org, work) {
   if (!wanted['Code.gs']) throw new Error(`No Code.gs in ${source}`);
   const next = opts.from ? { ...wanted } : { ...head, ...wanted };
   next[MANIFEST] = withWebApp(opts.from ? wanted[MANIFEST] : head[MANIFEST]);
+  // A new project has no values of its own yet, and a backup must go back exactly as it was.
+  if (!opts.from && (org.deploymentId || live['Code.gs']?.includes('ROOT_FOLDER_NAME'))) {
+    next['Code.gs'] = keepOrgValues(next['Code.gs'], live['Code.gs'] ?? '');
+  }
   const extra = Object.keys(next).filter(n => !wanted[n] && n !== MANIFEST);
 
   const changes = changedFiles(live, next);
