@@ -1311,7 +1311,9 @@
         LIFF_ID: "YOUR_LIFF_ID",
         API_URL: "https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec",
         DEFAULT_ORG_NAME: "ฝ่ายอาคารสถานที่",
-        DEFAULT_CODE_PREFIX: "FT"
+        DEFAULT_CODE_PREFIX: "FT",
+        // ส่งพร้อมกันได้เฉพาะบริษัทที่ Apps Script เป็นโค้ดที่อัปโหลดรูปนอกล็อกแล้ว
+        PARALLEL_UPLOADS: 3
       }
       // ตัวอย่างการเพิ่มบริษัทที่ 2 (นำเครื่องหมาย /* */ ออก แล้วกรอก LIFF_ID และ API_URL ของบริษัทใหม่):
       /*
@@ -1366,7 +1368,8 @@
       MAX_EDGE_PX: 1280,
       JPEG_QUALITY: 0.75,
       MAX_RETRIES: 3,
-      PARALLEL_UPLOADS: 3
+      // จำนวนรูปที่ส่งพร้อมกัน: บริษัทที่ไม่ได้ตั้งค่าไว้จะส่งทีละรูป
+      PARALLEL_UPLOADS: Math.max(1, Number(ACTIVE_TENANT.PARALLEL_UPLOADS) || 1)
     };
 
     const BACKOFF_MS = [1000, 3000, 7000];
