@@ -1,0 +1,21 @@
+{
+  "spc": {
+    "name": "SPC",
+    "googleAccount": "owner-of-spc@gmail.com",
+    "scriptId": "PASTE_SCRIPT_ID",
+    "deploymentId": "PASTE_DEPLOYMENT_ID"
+  },
+  "sbac": {
+    "name": "SBAC",
+    "googleAccount": "owner-of-sbac@gmail.com",
+    "scriptId": "PASTE_SCRIPT_ID",
+    "deploymentId": "PASTE_DEPLOYMENT_ID",
+    "source": "../../../sbac-task/gas_project"
+  },
+  "neworg": {
+    "name": "A new organization, not deployed yet",
+    "googleAccount": "owner-of-neworg@gmail.com",
+    "scriptId": "PASTE_SCRIPT_ID",
+    "deploymentId": ""
+  }
+}
