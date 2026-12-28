@@ -1029,6 +1029,7 @@ function handleLinePostback_(channelToken, ev) {
     const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
     const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
     let taskDesc = taskId, mainTaskId = '', taskRowFound = null;
+    let nextStatus = approved ? 'กำลังดำเนินการ' : 'รอตัดสินใจ';
     const now = formatDateTime_(new Date());
 
     acquireScriptLock_(20000);
@@ -1038,7 +1039,10 @@ function handleLinePostback_(channelToken, ev) {
         taskRowFound = found.row;
         taskDesc = found.row[3];
         mainTaskId = found.row[1];
-        if (approved) subSheet.getRange(found.rowIdx, 7).setValue('กำลังดำเนินการ');
+        // การกดครั้งล่าสุดมีผล แต่งานที่เลยขั้นนี้ไปแล้ว (เช่น รอตรวจรับ เสร็จสิ้น ยกเลิก) ให้คงสถานะเดิม
+        const curStatus = String(found.row[6] || '');
+        if (['รออะไหล่', 'รอตัดสินใจ', 'กำลังดำเนินการ'].indexOf(curStatus) === -1) nextStatus = curStatus;
+        if (nextStatus !== curStatus) subSheet.getRange(found.rowIdx, 7).setValue(nextStatus);
         subSheet.getRange(found.rowIdx, 12).setValue(now);
       }
 
@@ -1046,7 +1050,7 @@ function handleLinePostback_(channelToken, ev) {
       logSheet.appendRow([
         'LOG-PA-' + tsCode, taskId, mainTaskId,
         approved ? 'อนุมัติซื้ออะไหล่' : 'ไม่อนุมัติซื้ออะไหล่',
-        approved ? 'กำลังดำเนินการ' : 'รอตัดสินใจ',
+        nextStatus,
         (approved ? 'อนุมัติซื้ออะไหล่โดย ' : 'ไม่อนุมัติซื้ออะไหล่โดย ') + approverName,
         approverName, '[]', '[]', now
       ]);
@@ -1398,6 +1402,7 @@ function finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, draft) {
     JSON.stringify(driveFileUrl ? [driveFileUrl] : []),
     now
   ]);
+  invalidateStaffWorkloadCache_();
 
   // กฎข้อ 2: กลุ่มการเบิกเงินใช้พื้นหลังเหลืองตัวอักษรดำ (ขอโอนเงิน = แดงเข้ม, โอนเงินเรียบร้อย = เขียวเข้ม)
   const isTransfer = (draft.tag === 'โอนเงินมาหน่อย');
@@ -1855,11 +1860,19 @@ function formatLineStatus_(status) {
   return s || 'รอเริ่มงาน';
 }
 
+/** วันที่กำหนดเสร็จสำหรับแสดงในการ์ด เช่น 28/12/2569 (รับได้ทั้ง Date จากชีตและข้อความ yyyy-MM-dd) */
+function formatDueDateThai_(dueDate) {
+  const iso = wrExtractDateIso_(dueDate);
+  if (!iso) return String(dueDate || '');
+  const p = iso.split('-');
+  return p[2] + '/' + p[1] + '/' + (Number(p[0]) + 543);
+}
+
 function getLineStatusTheme_(status, dueDate) {
   const raw = String(status || '').trim();
   const display = formatLineStatus_(raw);
   const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  const dueIso = dueDate ? String(dueDate).slice(0, 10) : '';
+  const dueIso = wrExtractDateIso_(dueDate);
   const isOverdue = Boolean(dueIso && dueIso < todayIso && !raw.includes('เสร็จสิ้น') && !raw.includes('ปิดงาน') && !raw.includes('ยกเลิก'));
 
   // สีน้ำเงินอมม่วง = รออนุมัติแผนล่วงหน้า
@@ -1972,7 +1985,7 @@ function buildStatusResponseFlex_(info) {
   if (info.location) bodyRows.push({ type: 'text', text: '📍 สถานที่: ' + info.location, size: 'xs', wrap: true, margin: 'xs', color: cLoc });
   bodyRows.push({ type: 'text', text: '👷 ผู้รับผิดชอบ: ' + formatAssigneesDisplay_(info.assignee), size: 'xs', wrap: true, margin: 'xs', color: cMuted });
   bodyRows.push({ type: 'text', text: '📊 สถานะ: ' + theme.label + (info.progress !== undefined ? ' (' + info.progress + '%)' : ''), weight: 'bold', size: 'sm', margin: 'xs', color: theme.textColor });
-  if (info.dueDate) bodyRows.push({ type: 'text', text: '📅 กำหนดเสร็จ: ' + info.dueDate, size: 'xs', margin: 'xs', color: cMuted });
+  if (info.dueDate) bodyRows.push({ type: 'text', text: '📅 กำหนดเสร็จ: ' + formatDueDateThai_(info.dueDate), size: 'xs', margin: 'xs', color: cMuted });
   if (info.scheduledAt) bodyRows.push({ type: 'text', text: '⏰ เวลานัดหมาย: ' + info.scheduledAt, size: 'xs', margin: 'xs', color: cMuted });
   if (info.note && info.note !== '-') bodyRows.push({ type: 'text', text: '💬 บันทึก: ' + info.note, size: 'xs', wrap: true, margin: 'xs', color: cNote });
   if (info.photoUploaded || info.photoCount) bodyRows.push({ type: 'text', text: '📷 แนบภาพหลักฐานลง Drive เรียบร้อย' + (info.photoCount ? ' (' + info.photoCount + ' รูป)' : ''), size: 'xs', weight: isFinance ? 'bold' : 'regular', margin: 'xs', color: cPhoto });
@@ -5575,7 +5588,7 @@ function getWorkerActionInbox_(staffName) {
       const key = String(l.task_id || 'FINANCE') + '|' + updBy;
       if (step === 'รับของเรียบร้อย') {
         receiptDoneKeys[key] = true;
-      } else if (step === 'โอนเงินเรียบร้อย' || step === 'อนุมัติให้ซื้อของ/เติมน้ำมัน') {
+      } else if (step === 'โอนเงินเรียบร้อย' || step === 'อนุมัติให้ซื้อของ/เติมน้ำมัน' || step === 'อนุมัติซื้ออะไหล่') {
         const noteStr = String(l.note || '');
         const matchTarget = noteStr.toLowerCase().indexOf('[แจ้งถึง:') > -1
           ? noteStr.toLowerCase().indexOf(me) > -1
