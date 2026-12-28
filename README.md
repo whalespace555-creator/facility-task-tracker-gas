@@ -1,22 +1,24 @@
-﻿# 🏗️ Facility Task Tracker — ต้นแบบระบบบริหารจัดการงานอาคารสถานที่ (v3.6.2)
+﻿# 🏗️ WHALE TASKS / Facility Task Tracker — ต้นแบบระบบบริหารจัดการงานและทีมช่างด้วยภาพถ่าย (v5.2.1)
 
 > **Template Repository สำหรับการเรียนรู้และนำไปพัฒนาต่อยอด**  
 > สร้างด้วย **Google Sheets + Google Apps Script + Google Drive + LINE OA + LINE LIFF (GitHub Pages) + Gemini OCR**  
-> โค้ดใน Repo นี้ถูกตั้งค่าเป็น **ต้นแบบเปล่า (Sanitized Template)** ไม่มีรหัสผ่าน, Token, ลิงก์หน่วยงาน หรือข้อมูลจริงใดๆ นักศึกษาสามารถ Fork / Use this template ไปทดลองติดตั้งบนบัญชี Google และ GitHub ของตนเองได้ทันที 100%
+> โค้ดใน Repo นี้ถูกตั้งค่าเป็น **ต้นแบบเปล่า (Sanitized Template)** ไม่มีรหัสผ่าน, Token, ลิงก์หน่วยงาน หรือข้อมูลจริงใดๆ นักศึกษาและองค์กรสามารถ Fork / Use this template ไปติดตั้งบนบัญชี Google และ GitHub ของตนเองได้ทันที 100%
 
 ---
 
-## ✨ ฟีเจอร์หลักที่มีในระบบ (v3.6.2)
+## ✨ ฟีเจอร์หลักที่มีในระบบ (v5.2.1)
 
-- **Web App Dashboard (`Index.html`):**
-  - แยกสิทธิ์ 4 ระดับ: `ADMIN` (ผู้ดูแลระบบ), `SUPERVISOR` (หัวหน้างาน), `STAFF` (ช่าง/ผู้ปฏิบัติงาน), `HOUSEKEEPER` (แม่บ้าน/งานประจำ)
-  - จัดการงานหลัก (MainTasks), งานย่อย (SubTasks), นัดหมายล่วงหน้า, งานประจำวัน (Routine), แผนงานล่วงหน้า (Daily Plans) และทีมช่างประจำ (Standing Teams)
-  - หน้าจัดการทีมงาน & รหัส PIN แบบป๊อปอัพ + ค้นหารายชื่อ + กำหนดประเภทการจ้าง/สิทธิ์ OT รายบุคคล
-  - ศูนย์รายงานผู้บริหาร & HR: ชั่วโมงทำงานจริง, คำนวณและตรวจอนุมัติ OT 3 ชั้น (พร้อมตรวจ GPS นอกพื้นที่), ส่งออก Excel / พิมพ์ PDF และใบสรุปรายงานประจำสัปดาห์ (Infographic PNG)
+- **Web App Dashboard (`Index.html` + `ProjectUi.html`):**
+  - แยกสิทธิ์ **6 บทบาท**: `ADMIN` (ผู้ดูแลระบบ), `SUPERVISOR` (หัวหน้างาน), `STAFF` (ช่าง/ผู้ปฏิบัติงาน), `DRIVER` (คนขับรถ/ขนส่ง), `EMPLOYEE` (พนักงานประจำ), `HOUSEKEEPER` (แม่บ้าน/งานประจำ)
+  - จัดการงานหลัก (MainTasks), งานย่อย (SubTasks รองรับหลายสถานที่และหลายช่างต่อใบงาน), นัดหมายล่วงหน้า, งานประจำวัน (Routine), แผนงานล่วงหน้า (Daily Plans), โครงการหลายขั้นตอน (Multi-Step Projects) และฐานข้อมูลรถยนต์ & ทะเบียน (Fleet)
+  - หน้าจัดการทีมงาน & รหัส PIN + กำหนดประเภทการจ้าง/สิทธิ์ OT รายบุคคล + ระบบความปลอดภัย LINE OTP & จำกัดการล็อกอินเว็บเฉพาะ Admin
+  - ศูนย์รายงานผู้บริหาร & HR 10 แท็บ (สลับมุมมองเมนูด้านข้าง `Side` / ด้านบน `Top` ได้): สรุปผู้บริหาร, สรุปรายสัปดาห์ Infographic, วิเคราะห์งานหลัก, รายการงาน & ประวัติงานย่อยตั้งแต่วันแรกถึงวันสุดท้าย, งานค้าง/ติดปัญหา, งานประจำ, ชั่วโมงทำงานจริง & ไทม์ชีตรายวัน, ลงเวลา & ตรวจอนุมัติ OT, เบิกเงิน/เติมน้ำมัน (คลิกการ์ดกรองสถานะได้ 6 ช่อง) และรายงานน้ำมัน & เที่ยววิ่งรถ (กม./ลิตร)
 - **LINE Official Account Bot (`LineBot.gs`):**
-  - เมนูดูงานของฉัน (พร้อม Mobile Task Viewer ดูรูปและรายละเอียดครบ), การ์ดแจ้งเตือนงานเข้า-อัปเดตสถานะ-ตรวจรับงาน, การ์ดอนุมัติเบิกเงิน/เติมน้ำมัน, การ์ดอนุมัติ OT และรายงานสรุปประจำสัปดาห์อัตโนมัติ
+  - Rich Menu แยกตามบทบาทอัตโนมัติ (ช่าง 6 ปุ่ม, คนขับรถ 6 ปุ่ม, แม่บ้าน 6 ปุ่ม, พนักงานประจำ 3 ปุ่ม), ปุ่ม `🔔 รอฉันดำเนินการ`, Mobile Task Viewer, การ์ดอนุมัติขอซื้อ/โอนเงิน/ตรวจรับงาน/อนุมัติ OT และสรุปรายงานอัตโนมัติ
 - **Photo Stamp LIFF (`photostamp/index.html` + `PhotoStampApi.gs`):**
-  - เว็บแอปกล้องถ่ายภาพประทับตราวัน-เวลา-พิกัด GPS ผ่าน LINE LIFF สำหรับอัปเดตงาน, ส่งงานประจำ, เปิดงานใหม่, ลงเวลาเข้า-ออกงาน (Clock in/out) และส่งคำขอเบิกเงิน/เติมน้ำมัน
+  - เว็บแอปกล้องถ่ายภาพประทับตราวัน-เวลา-พิกัด GPS ผ่าน LINE LIFF สำหรับอัปเดตงาน (ส่งหลายภาพแบบขนานได้), ส่งงานประจำ, เปิดงานใหม่/แจ้งซ่อม, ลงเวลาเข้า-ออกงาน (Clock in/out + OT) และส่งคำขอเบิกเงิน/เติมน้ำมันพร้อม AI อ่านตัวเลขตู้หัวจ่ายน้ำมันและหน้าปัดเลขไมล์อัตโนมัติ
+- **สถาปัตยกรรมความเร็วสูง (`v5.2.1`):**
+  - อัปโหลดภาพลง Google Drive และส่ง LINE นอกช่วงถือ `LockService`, บีบอัดแคช Gzip หลายก้อนอายุ 20 นาทีพร้อม Trigger อุ่นแคชทุก 15 นาที, โหลดรายงานเฉพาะช่วงวันที่ที่เลือก และฝัง Tailwind CSS สำเร็จรูปใน `Index.html`
 
 ---
 
@@ -24,15 +26,22 @@
 
 ```text
 facility-task-tracker-gas/
-├── gas_project/                 # นำทั้ง 5 ไฟล์นี้ไปวางใน Google Apps Script
-│   ├── Code.gs                  # Backend หลัก, ฐานข้อมูล Sheets, Auth, รายงาน, Cron
-│   ├── LineBot.gs               # Webhook รับข้อความ LINE OA, Flex Cards, แจ้งเตือน
-│   ├── PhotoStampApi.gs         # REST API (doGet/doPost) สำหรับหน้ากล้อง Photo Stamp LIFF
-│   ├── Index.html               # หน้า Web App Dashboard สำหรับ Admin / หัวหน้างาน
+├── gas_project/                 # นำทั้ง 9 ไฟล์นี้ไปวางใน Google Apps Script
+│   ├── Code.gs                  # Backend หลัก, ฐานข้อมูล Sheets, Auth, แคช Gzip, รายงาน
+│   ├── LineBot.gs               # Webhook รับข้อความ LINE OA, Rich Menu 4 แบบ, Flex Cards, Cron
+│   ├── PhotoStampApi.gs         # REST API (doGet/doPost) สำหรับหน้ากล้อง Photo Stamp LIFF + OCR
+│   ├── ProjectService.gs        # โมดูลบริหารโครงการหลายขั้นตอน (Multi-Step Projects)
+│   ├── FleetService.gs          # โมดูลจัดการรถยนต์, บันทึกเติมน้ำมัน, อัตราสิ้นเปลือง & เที่ยววิ่ง
+│   ├── BridgeService.gs         # โมดูลเชื่อมต่อระบบคลังเครื่องมือ/วัสดุภายนอก (TECH-STOCK Bridge)
+│   ├── Index.html               # หน้า Web App Dashboard + ศูนย์รายงาน 10 แท็บ (พร้อม Tailwind CSS ในตัว)
+│   ├── ProjectUi.html           # ส่วนหน้าจอจัดการโครงการ (Include เข้า Index.html อัตโนมัติ)
 │   └── LiffPicker.html          # หน้าสร้างแผนงานล่วงหน้า (Daily Plan LIFF)
 ├── photostamp/                  # นำโฟลเดอร์นี้ขึ้น GitHub Pages สำหรับ LINE LIFF
-│   ├── index.html               # หน้ากล้อง Photo Stamp + เลือกงาน/ลงเวลา/เบิกเงิน
-│   └── DEPLOYMENT_GUIDE.md      # คู่มือเจาะลึกการ Deploy Photo Stamp LIFF
+│   ├── index.html               # หน้ากล้อง Photo Stamp + เลือกงาน/ลงเวลา/เบิกเงิน/เติมน้ำมัน
+│   └── DEPLOYMENT_GUIDE.md      # คู่มือเจาะลึกการ Deploy Photo Stamp LIFF (รองรับ Multi-Company)
+├── tools/                       # เครื่องมือสร้างไฟล์ CSS ใหม่เมื่อมีการแก้คลาส Tailwind ในหน้าเว็บ
+│   ├── build_css.mjs            # สคริปต์ Node.js สร้าง Tailwind CSS (รองรับ Windows / macOS / Linux)
+│   └── build_css.sh             # สคริปต์ Bash ทางเลือกสำหรับ Linux / macOS
 └── README.md                    # คู่มือติดตั้งฉบับนี้
 ```
 
@@ -54,21 +63,25 @@ facility-task-tracker-gas/
 
 ---
 
-## 📄 ขั้นตอนที่ 2: สร้าง Google Sheet และวางโค้ด Apps Script ทั้ง 5 ไฟล์
+## 📄 ขั้นตอนที่ 2: สร้าง Google Sheet และวางโค้ด Apps Script ทั้ง 9 ไฟล์
 
 1. สร้าง **Google Sheet** ใหม่ (ตั้งชื่อเช่น `My Smart Task Database`)
 2. ไปที่เมนู **ส่วนขยาย (Extensions) → Apps Script**
-3. สร้างและคัดลอกโค้ดจากโฟลเดอร์ `gas_project/` ให้ครบทั้ง **5 ไฟล์** (ตั้งชื่อไฟล์ให้ตรงตัวพิมพ์ใหญ่-เล็ก):
+3. สร้างและคัดลอกโค้ดจากโฟลเดอร์ `gas_project/` ให้ครบทั้ง **9 ไฟล์** (ตั้งชื่อไฟล์ให้ตรงตัวพิมพ์ใหญ่-เล็ก โดยไม่ต้องใส่นามสกุล `.gs` หรือ `.html`):
 
 | ลำดับ | ไฟล์ต้นฉบับใน Repo | ประเภทไฟล์ใน Apps Script | ชื่อที่ต้องตั้งใน Apps Script |
 | :---: | :--- | :--- | :--- |
 | 1 | `gas_project/Code.gs` | สคริปต์ (Script) | `Code` *(มีอยู่แล้ว — ลบของเดิมแล้ววางทับ)* |
 | 2 | `gas_project/LineBot.gs` | สคริปต์ (Script) | `LineBot` |
 | 3 | `gas_project/PhotoStampApi.gs` | สคริปต์ (Script) | `PhotoStampApi` |
-| 4 | `gas_project/Index.html` | HTML | `Index` *(ตัว `I` พิมพ์ใหญ่)* |
-| 5 | `gas_project/LiffPicker.html` | HTML | `LiffPicker` |
+| 4 | `gas_project/ProjectService.gs` | สคริปต์ (Script) | `ProjectService` |
+| 5 | `gas_project/FleetService.gs` | สคริปต์ (Script) | `FleetService` |
+| 6 | `gas_project/BridgeService.gs` | สคริปต์ (Script) | `BridgeService` |
+| 7 | `gas_project/Index.html` | HTML | `Index` *(ตัว `I` พิมพ์ใหญ่)* |
+| 8 | `gas_project/ProjectUi.html` | HTML | `ProjectUi` |
+| 9 | `gas_project/LiffPicker.html` | HTML | `LiffPicker` |
 
-4. *(แนะนำ)* ในไฟล์ `Code.gs` ด้านบนสุด สามารถแก้ค่า `ROOT_FOLDER_NAME` เป็นชื่อโฟลเดอร์เก็บภาพใน Google Drive ของตัวเองได้ (ค่าเริ่มต้นคือ `'FacilityTask_Images'`)
+4. *(แนะนำ)* ในไฟล์ `Code.gs` บรรทัดที่ 21 สามารถแก้ค่า `ROOT_FOLDER_NAME` เป็นชื่อโฟลเดอร์เก็บภาพใน Google Drive ของตัวเองได้ (ค่าเริ่มต้นคือ `'FacilityTask_Images'`)
 5. กด **บันทึก (Ctrl + S)**
 
 ---
@@ -138,7 +151,8 @@ facility-task-tracker-gas/
      LIFF_ID: "200xxxxxxx-xxxxxxxx",
      API_URL: "https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec",
      DEFAULT_ORG_NAME: "ชื่อหน่วยงาน / ชื่อโปรเจกต์ของคุณ",
-     DEFAULT_CODE_PREFIX: "FT"
+     DEFAULT_CODE_PREFIX: "FT",
+     PARALLEL_UPLOADS: 3
    }
    ```
    แล้ว Commit ลง `main` (รอ GitHub Pages อัปเดต ~1 นาที)

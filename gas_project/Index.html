@@ -2357,10 +2357,7 @@
       STATE.teams = data.teams || [];
       STATE.fleetEnabled = Boolean(data.fleetEnabled);
       STATE.vehicles = Array.isArray(data.vehicles) ? data.vehicles : [];
-      STATE.presetLocations = data.presetLocations || [
-        'อาคาร 1', 'อาคาร 2', 'อาคาร 3', 'อาคารปิยะ', 'ห้อง พมจ',
-        'โรงอาหาร', 'สนามบาส', 'โรงจอดรถ', 'หน้าโรงเรียน/ป้อมยาม', 'แนวรั้ว/บ่อน้ำวัด'
-      ];
+      STATE.presetLocations = data.presetLocations || ['อาคาร A', 'อาคาร B', 'อาคาร C', 'สำนักงานกลาง', 'โรงอาหาร', 'สนามกีฬา', 'ลานจอดรถ', 'ป้อมยาม/ทางเข้า', 'ห้องประชุม', 'พื้นที่รอบนอก'];
 
       document.getElementById('navOrgName').textContent = data.orgName;
       document.getElementById('loginOrgName').textContent = data.orgName;
@@ -6893,11 +6890,31 @@
       renderActiveReport();
     }
 
+    function getMemoizedReportWorkHours_(tasks, mtFilter, stFilter, excludeWait) {
+      const memoKey = [
+        REPORT._cachedAtMs || 0,
+        REPORT.startDate || '',
+        REPORT.endDate || '',
+        mtFilter || '',
+        stFilter || '',
+        excludeWait ? '1' : '0',
+        (tasks || []).length,
+        (REPORT.logs || []).length,
+        (REPORT.attendance || []).length
+      ].join('|');
+      if (REPORT._whMemo && REPORT._whMemo.key === memoKey) {
+        return REPORT._whMemo.data;
+      }
+      const data = computeAllTaskWorkHours(tasks, REPORT.logs, REPORT.attendance, REPORT.workHoursConfig, excludeWait);
+      REPORT._whMemo = { key: memoKey, data };
+      return data;
+    }
+
     function renderActiveReport() {
       const { tasks, logsInRange, taskPhotosMap, mtFilter, stFilter } = getReportFilteredDataset();
       const showPhotosInline = document.getElementById('rptIncludePhotosPdf').checked;
       const excludeWait = document.getElementById('rptExcludeWait') ? document.getElementById('rptExcludeWait').checked : true;
-      const whData = computeAllTaskWorkHours(tasks, REPORT.logs, REPORT.attendance, REPORT.workHoursConfig, excludeWait);
+      const whData = getMemoizedReportWorkHours_(tasks, mtFilter, stFilter, excludeWait);
       const whMap = whData.taskMap;
 
       // อัปเดตหัวเอกสารรายงาน

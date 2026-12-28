@@ -1312,7 +1312,6 @@
         API_URL: "https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec",
         DEFAULT_ORG_NAME: "ฝ่ายอาคารสถานที่",
         DEFAULT_CODE_PREFIX: "FT",
-        // ส่งพร้อมกันได้เฉพาะบริษัทที่ Apps Script เป็นโค้ดที่อัปโหลดรูปนอกล็อกแล้ว
         PARALLEL_UPLOADS: 3
       }
       // ตัวอย่างการเพิ่มบริษัทที่ 2 (นำเครื่องหมาย /* */ ออก แล้วกรอก LIFF_ID และ API_URL ของบริษัทใหม่):
@@ -1321,7 +1320,8 @@
         LIFF_ID: "2000000000-xxxxxxxx",
         API_URL: "https://script.google.com/macros/s/YOUR_COMPANY2_DEPLOYMENT_ID/exec",
         DEFAULT_ORG_NAME: "ระบบติดตามงาน บริษัทที่ 2",
-        DEFAULT_CODE_PREFIX: "C2"
+        DEFAULT_CODE_PREFIX: "C2",
+        PARALLEL_UPLOADS: 3
       }
       */
     };
@@ -2354,6 +2354,30 @@
       }
     }
 
+    // ย่อภาพไร้ลายน้ำขนาดกะทัดรัด (800px) เฉพาะตอนส่ง AI อ่านตัวเลขหัวจ่าย/เลขไมล์ เพื่อให้อ่านไวขึ้นบนเน็ตมือถือ (ภาพหลักฐานจริงยังส่ง 1280px เหมือนเดิม)
+    async function getCompactOcrBase64(photoObj, maxEdgePx) {
+      const limit = maxEdgePx || 800;
+      try {
+        const base = await getBaseCanvas(photoObj);
+        const maxEdge = Math.max(base.width, base.height);
+        const scale = maxEdge > limit ? (limit / maxEdge) : 1;
+        const tmp = document.createElement("canvas");
+        try {
+          tmp.width = Math.max(1, Math.round(base.width * scale));
+          tmp.height = Math.max(1, Math.round(base.height * scale));
+          tmp.getContext("2d").drawImage(base, 0, 0, tmp.width, tmp.height);
+          const blob = await new Promise((resolve, reject) => {
+            tmp.toBlob(b => (b ? resolve(b) : reject(new Error("OCR JPEG fail"))), "image/jpeg", 0.78);
+          });
+          return await blobToBase64NoPrefix(blob);
+        } finally {
+          tmp.width = 0;
+        }
+      } catch (e) {
+        return (photoObj && photoObj.stampedData && photoObj.stampedData.base64) || "";
+      }
+    }
+
     async function runFuelPumpOcrFromPhoto(isManual) {
       if (STATE.finOcrBusy || STATE.demoMode || !STATE.fleetEnabled) return;
       if (!STATE.photos.length) {
@@ -2364,7 +2388,7 @@
       if (targetPhoto.rendering && targetPhoto.renderPromise) {
         try { await targetPhoto.renderPromise; } catch (e) { }
       }
-      const b64 = targetPhoto.stampedData && targetPhoto.stampedData.base64;
+      const b64 = await getCompactOcrBase64(targetPhoto, 800);
       if (!b64) return;
       if (!STATE.idToken && STATE.authPromise) {
         try { await STATE.authPromise; } catch (e) { }
@@ -2404,7 +2428,7 @@
       if (targetPhoto.rendering && targetPhoto.renderPromise) {
         try { await targetPhoto.renderPromise; } catch (e) { }
       }
-      const b64 = targetPhoto.stampedData && targetPhoto.stampedData.base64;
+      const b64 = await getCompactOcrBase64(targetPhoto, 800);
       if (!b64) return;
       if (!STATE.idToken && STATE.authPromise) {
         try { await STATE.authPromise; } catch (e) { }
