@@ -1,0 +1,12 @@
+{
+  "name": "whale-tasks-update-orgs",
+  "private": true,
+  "type": "module",
+  "description": "Update the Apps Script project of every Whale Tasks organization from one copy of the code",
+  "scripts": {
+    "preview": "node update-orgs.mjs",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": { "@google/clasp": "3.4.1" }
+}
