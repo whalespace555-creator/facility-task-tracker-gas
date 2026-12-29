@@ -378,7 +378,7 @@ function setupDatabase() {
     ['RICH_MENU_DRIVER_ID', '', 'LINE Rich Menu ID สำหรับคนขับรถ 6 ปุ่ม (สร้างอัตโนมัติจาก Web App)'],
     ['RICH_MENU_EMP_ID', '', 'LINE Rich Menu ID สำหรับพนักงานประจำ 3 ปุ่ม (สร้างอัตโนมัติจาก Web App)'],
     ['PLAN_AUTO_APPROVE_TIME', '21:00', 'เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (HH:mm เช่น 21:00)'],
-    ['ROUTINE_SUMMARY_TIME', '', 'เวลาส่งสรุปงานประจำวันเข้า LINE หัวหน้างาน (HH:mm เช่น 17:30, เว้นว่าง = ดูผ่าน Web App เพื่อประหยัดโควตา)'],
+    ['ROUTINE_SUMMARY_TIME', '21:00', 'เวลาส่งสรุปงานประจำของวันนั้นเข้า LINE หัวหน้างาน (HH:mm ค่าเริ่มต้น 21:00, เว้นว่าง = ดูผ่าน Web App เพื่อประหยัดโควตา)'],
     ['WEEKLY_REPORT_ENABLED', 'TRUE', 'เปิดส่งรายงานสรุปประจำสัปดาห์เข้า LINE อัตโนมัติ (TRUE/FALSE)'],
     ['WEEKLY_REPORT_DAY', 'SAT', 'วันในสัปดาห์ที่ส่งรายงานอัตโนมัติ (SUN,MON,TUE,WED,THU,FRI,SAT — ค่าเริ่มต้น SAT)'],
     ['WEEKLY_REPORT_TIME', '18:00', 'เวลาส่งรายงานสรุปประจำสัปดาห์ (HH:mm เช่น 18:00)'],
@@ -5891,11 +5891,6 @@ function deleteRoutineTemplate(token, routineId) {
   throw new Error('ไม่พบแม่แบบงานประจำ');
 }
 
-/**
- * ส่งสรุปงานประจำเข้า LINE หัวหน้างาน วันละ 1 ครั้งตามเวลา ROUTINE_SUMMARY_TIME
- * - ตั้งเวลาก่อนเที่ยง (เช่น 08:00) = สรุปของเมื่อวาน เพราะแม่บ้านส่งงานตอนเย็นก่อนเลิกงาน
- * - ตั้งเวลาตั้งแต่เที่ยงเป็นต้นไป (เช่น 17:30) = สรุปของวันนี้
- */
 function maybeSendDailyRoutineSummary_(settings) {
   try {
     const targetHHmm = String((settings && settings['ROUTINE_SUMMARY_TIME']) || '').trim();
@@ -5913,12 +5908,7 @@ function maybeSendDailyRoutineSummary_(settings) {
     const nowMins = Number(Utilities.formatDate(now, tz, 'HH')) * 60 + Number(Utilities.formatDate(now, tz, 'mm'));
     if (nowMins < targetMins) return;
 
-    const isYesterday = targetMins < 12 * 60;
-    const summaryIso = isYesterday ? wrAddDaysIso_(todayIso, -1) : todayIso;
-    const dp = summaryIso.split('-');
-    const dateLabel = (isYesterday ? 'เมื่อวาน ' : 'วันนี้ ') + dp[2] + '/' + dp[1] + '/' + (Number(dp[0]) + 543);
-
-    const board = buildRoutineChecklistForDate_(summaryIso);
+    const board = buildRoutineChecklistForDate_(todayIso);
     if (!board.checklist || board.checklist.length === 0) {
       props.setProperty('ROUTINE_SUMMARY_SENT_DATE', todayIso);
       return;
@@ -5929,7 +5919,7 @@ function maybeSendDailyRoutineSummary_(settings) {
     const issueItems = board.checklist.filter(x => x.log_status === 'แจ้งผิดปกติ');
 
     let msg =
-      '🔁 สรุปงานประจำวัน (' + dateLabel + ')\n' +
+      '🔁 สรุปงานประจำวัน (' + todayIso + ')\n' +
       '━━━━━━━━━━━━━━━\n' +
       '✅ ส่งแล้ว: ' + doneItems.length + ' / ' + board.checklist.length + ' รายการ\n';
     if (issueItems.length) {
@@ -5942,7 +5932,7 @@ function maybeSendDailyRoutineSummary_(settings) {
         ).join('\n') +
         (pendingItems.length > 12 ? '\n...และอีก ' + (pendingItems.length - 12) + ' รายการ' : '');
     } else {
-      msg += '🎉 ส่งงานประจำครบทุกจุดแล้ว!';
+      msg += '🎉 ส่งงานประจำครบทุกจุดแล้ววันนี้!';
     }
 
     const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
